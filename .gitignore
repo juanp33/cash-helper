@@ -1,0 +1,11 @@
+# Python caches and virtual environments
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Local poker data and generated artifacts
+data/hands.db
+uploads/
+data/pdf_imgs/
+data/mtt_pdf_imgs/

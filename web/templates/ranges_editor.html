@@ -1,0 +1,645 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div style="margin-bottom: 12px;">
+  <a href="{{ url_for('gto_advisor') }}" class="btn btn-secondary" style="font-size: 11px;">← Volver al Helper</a>
+</div>
+
+<h1 style="font-size: 22px; color: #d4a017; letter-spacing: 1px; margin-bottom: 6px;">Editor de Rangos</h1>
+<p style="color: #a8b5a3; font-size: 13px; margin-bottom: 20px;">
+  Editá los rangos preflop directamente desde acá. Los cambios se aplican automáticamente al Helper y al análisis de manos.
+  <br><span style="color: #d4a017;">Tip:</span> click izquierdo aplica la acción actual, click derecho borra (vuelve a fold). Click + arrastrar para selección múltiple.
+</p>
+
+<style>
+  .editor-container {
+    display: grid;
+    grid-template-columns: 1fr 700px;
+    gap: 24px;
+    align-items: start;
+  }
+  @media (max-width: 1100px) {
+    .editor-container { grid-template-columns: 1fr; }
+  }
+  .editor-side {
+    background: rgba(0,0,0,0.2);
+    border-radius: 6px;
+    padding: 18px;
+  }
+  .editor-side h3 {
+    font-size: 11px;
+    letter-spacing: 2px;
+    color: #8a9788;
+    margin-bottom: 10px;
+    margin-top: 16px;
+    font-weight: 600;
+  }
+  .editor-side h3:first-child { margin-top: 0; }
+  .pos-btn {
+    background: #2c3e50;
+    color: #a8b5a3;
+    border: 1px solid rgba(255,255,255,0.05);
+    padding: 8px 14px;
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 12px;
+    font-weight: 600;
+    transition: all 0.1s;
+    margin: 2px;
+  }
+  .pos-btn:hover { background: #34495e; color: #e8e3d3; }
+  .pos-btn.active {
+    background: #2980b9;
+    color: white;
+    border-color: #3498db;
+  }
+  .action-btn {
+    display: block;
+    width: 100%;
+    padding: 12px;
+    margin-bottom: 6px;
+    border: 2px solid transparent;
+    border-radius: 4px;
+    background: rgba(0,0,0,0.3);
+    color: #e8e3d3;
+    cursor: pointer;
+    font-size: 13px;
+    font-weight: 600;
+    text-align: left;
+    transition: all 0.1s;
+  }
+  .action-btn:hover { background: rgba(0,0,0,0.5); }
+  .action-btn.active { border-color: var(--ac-color, #d4a017); background: rgba(0,0,0,0.5); }
+  .action-btn .swatch {
+    display: inline-block;
+    width: 12px;
+    height: 12px;
+    border-radius: 2px;
+    margin-right: 8px;
+    vertical-align: middle;
+    background: var(--ac-color);
+  }
+  .freq-input {
+    width: 100%;
+    background: rgba(0,0,0,0.4);
+    color: #e8e3d3;
+    border: 1px solid rgba(255,255,255,0.1);
+    padding: 8px;
+    border-radius: 4px;
+    font-size: 13px;
+    margin-top: 4px;
+  }
+  .matrix-wrap {
+    background: rgba(0,0,0,0.2);
+    border-radius: 6px;
+    padding: 14px;
+  }
+  .matrix-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 10px;
+    padding: 0 4px;
+  }
+  .matrix-title { font-size: 14px; color: #d4a017; font-weight: 600; }
+  .matrix-meta { font-size: 11px; color: #8a9788; letter-spacing: 1px; }
+  .matrix {
+    display: grid;
+    grid-template-columns: repeat(13, 1fr);
+    gap: 2px;
+    user-select: none;
+  }
+  .cell {
+    aspect-ratio: 1;
+    background: #2c3e50;
+    color: #95a5a6;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 10px;
+    font-weight: 600;
+    cursor: pointer;
+    border-radius: 2px;
+    position: relative;
+    transition: transform 0.05s;
+  }
+  .cell:hover { transform: scale(1.05); z-index: 2; }
+  .cell.raise { background: #c0392b; color: white; }
+  .cell.bluff { background: #e67e22; color: white; }
+  .cell.call { background: #27ae60; color: white; }
+  .cell.fold { background: #2c3e50; color: #7f8c8d; }
+  .cell .freq-badge {
+    position: absolute;
+    top: 1px;
+    right: 2px;
+    font-size: 8px;
+    color: #fff;
+    opacity: 0.9;
+    font-weight: 700;
+  }
+  .legend {
+    display: flex;
+    gap: 16px;
+    margin-top: 12px;
+    padding: 0 4px;
+    font-size: 11px;
+    color: #8a9788;
+  }
+  .legend-item { display: flex; align-items: center; gap: 6px; }
+  .legend-swatch {
+    width: 14px;
+    height: 14px;
+    border-radius: 2px;
+  }
+  .action-row {
+    display: flex;
+    gap: 8px;
+    margin-top: 14px;
+    padding-top: 14px;
+    border-top: 1px solid rgba(255,255,255,0.05);
+  }
+  .save-btn {
+    flex: 1;
+    padding: 12px;
+    background: #27ae60;
+    color: white;
+    border: none;
+    border-radius: 4px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .save-btn:hover { background: #2ecc71; }
+  .reset-btn {
+    flex: 0 0 auto;
+    padding: 12px 18px;
+    background: rgba(192, 57, 43, 0.2);
+    color: #e74c3c;
+    border: 1px solid rgba(192, 57, 43, 0.4);
+    border-radius: 4px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .reset-btn:hover { background: rgba(192, 57, 43, 0.3); }
+  .status-bar {
+    font-size: 11px;
+    color: #8a9788;
+    margin-top: 8px;
+    min-height: 14px;
+  }
+  .status-bar.ok { color: #27ae60; }
+  .status-bar.err { color: #e74c3c; }
+  .override-badge {
+    display: inline-block;
+    padding: 2px 8px;
+    background: #d4a017;
+    color: #1a2433;
+    border-radius: 10px;
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 1px;
+    margin-left: 8px;
+  }
+  .import-export {
+    display: flex;
+    gap: 6px;
+    margin-top: 14px;
+  }
+  .ie-btn {
+    flex: 1;
+    padding: 8px;
+    background: #34495e;
+    color: #e8e3d3;
+    border: none;
+    border-radius: 4px;
+    font-size: 11px;
+    cursor: pointer;
+  }
+  .ie-btn:hover { background: #3d566e; }
+</style>
+
+<div class="editor-container">
+  <div class="editor-side">
+
+    <h3>Escenario</h3>
+    <div id="scenario-row" style="display: flex; flex-wrap: wrap;">
+      <button class="pos-btn" data-cat="RFI">RFI (Open)</button>
+      <button class="pos-btn" data-cat="VS_RFI">vs Open</button>
+      <button class="pos-btn" data-cat="VS_3BET">vs 3-bet</button>
+      <button class="pos-btn" data-cat="VS_4BET">vs 4-bet</button>
+      <button class="pos-btn" data-cat="SQUEEZE">Squeeze</button>
+    </div>
+
+    <h3 id="key-label">Posición / Situación</h3>
+    <div id="key-row" style="display: flex; flex-wrap: wrap; max-height: 200px; overflow-y: auto;">
+      <!-- Cargado dinámicamente -->
+    </div>
+
+    <h3>Acción a aplicar</h3>
+    <button class="action-btn" data-action="raise" style="--ac-color: #c0392b;">
+      <span class="swatch"></span>Raise (value)
+    </button>
+    <button class="action-btn" data-action="bluff" style="--ac-color: #e67e22;">
+      <span class="swatch"></span>Bluff
+    </button>
+    <button class="action-btn" data-action="call" style="--ac-color: #27ae60;">
+      <span class="swatch"></span>Call
+    </button>
+    <button class="action-btn" data-action="fold" style="--ac-color: #2c3e50;">
+      <span class="swatch" style="border: 1px solid #95a5a6;"></span>Fold (borrar)
+    </button>
+
+    <h3>Frecuencia (opcional, 1-100)</h3>
+    <input type="number" id="freq-input" class="freq-input" min="1" max="100" value="100" placeholder="100 = pure">
+    <p style="font-size: 10px; color: #8a9788; margin-top: 4px;">
+      &lt; 100 = mixed (ej: 60 = 60% raise, 40% según contexto)
+    </p>
+
+    <div class="action-row">
+      <button id="save-btn" class="save-btn">💾 Guardar cambios</button>
+      <button id="reset-btn" class="reset-btn">↺ Reset a base</button>
+    </div>
+
+    <div class="import-export">
+      <button id="export-btn" class="ie-btn">⬇ Exportar JSON</button>
+      <button id="import-btn" class="ie-btn">⬆ Importar JSON</button>
+      <input type="file" id="import-file" style="display: none;" accept=".json">
+    </div>
+
+    <div id="bluff-detect-section" style="margin-top: 12px; padding: 10px; background: rgba(212, 160, 23, 0.08); border-radius: 4px; border-left: 3px solid #d4a017; display: none;">
+      <div id="bluff-detect-title" style="font-size: 11px; color: #d4a017; letter-spacing: 1px; margin-bottom: 6px; font-weight: 600;">
+        AUTO-DETECTAR BLUFFS
+      </div>
+      <p id="bluff-detect-desc" style="font-size: 11px; color: #a8b5a3; margin-bottom: 8px;">
+        Detecta automáticamente bluffs en esta situación.
+      </p>
+      <button id="detect-bluffs-btn" class="ie-btn" style="background: #d4a017; color: #1a2433; font-weight: 700; width: 100%;">
+        🎯 Auto-detectar bluffs
+      </button>
+    </div>
+
+    <div id="status-bar" class="status-bar"></div>
+  </div>
+
+  <div class="matrix-wrap">
+    <div class="matrix-header">
+      <div>
+        <span class="matrix-title" id="current-title">RFI - UTG</span>
+        <span id="override-badge" class="override-badge" style="display: none;">MODIFICADO</span>
+      </div>
+      <div class="matrix-meta" id="hand-count">0 manos</div>
+    </div>
+    <div id="matrix" class="matrix"></div>
+    <div class="legend">
+      <div class="legend-item"><div class="legend-swatch" style="background: #c0392b;"></div>Raise</div>
+      <div class="legend-item"><div class="legend-swatch" style="background: #e67e22;"></div>Bluff</div>
+      <div class="legend-item"><div class="legend-swatch" style="background: #27ae60;"></div>Call</div>
+      <div class="legend-item"><div class="legend-swatch" style="background: #2c3e50;"></div>Fold</div>
+      <div class="legend-item">·</div>
+      <div class="legend-item">Número arriba derecha = frecuencia</div>
+    </div>
+  </div>
+</div>
+
+<script>
+// ========== ESTADO ==========
+const state = {
+  category: 'RFI',
+  key: 'UTG',
+  action: 'raise',
+  freq: 100,
+  grid: {},          // {hand: {action, freq}}
+  hasOverride: false,
+};
+
+const RANKS = ['A', 'K', 'Q', 'J', 'T', '9', '8', '7', '6', '5', '4', '3', '2'];
+
+// Generar todas las 169 manos en orden de matriz
+function generateHands() {
+  const hands = [];
+  for (let i = 0; i < 13; i++) {
+    for (let j = 0; j < 13; j++) {
+      const r1 = RANKS[i];
+      const r2 = RANKS[j];
+      if (i === j) {
+        hands.push(r1 + r2);  // Par
+      } else if (i < j) {
+        hands.push(r1 + r2 + 's');  // Suited (arriba diagonal)
+      } else {
+        hands.push(r2 + r1 + 'o');  // Offsuit (abajo diagonal)
+      }
+    }
+  }
+  return hands;
+}
+
+// ========== KEYS POR CATEGORIA ==========
+async function loadKeysForCategory() {
+  const r = await fetch(`/api/ranges/keys?category=${state.category}`);
+  const data = await r.json();
+  const row = document.getElementById('key-row');
+  row.innerHTML = '';
+
+  // Label del bloque
+  const labelMap = {
+    'RFI': 'Posición Hero',
+    'VS_RFI': 'Hero vs Opener',
+    'VS_3BET': 'Hero (vs 3-bet)',
+    'VS_4BET': 'Hero (vs 4-bet)',
+    'SQUEEZE': 'Hero squeeze',
+  };
+  document.getElementById('key-label').textContent = labelMap[state.category] || 'Situación';
+
+  data.keys.forEach(k => {
+    const btn = document.createElement('button');
+    btn.className = 'pos-btn' + (k === state.key ? ' active' : '');
+    btn.textContent = k.replace(/_/g, ' ');
+    btn.dataset.key = k;
+    btn.onclick = () => {
+      state.key = k;
+      document.querySelectorAll('#key-row .pos-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      loadCurrentRange();
+    };
+    row.appendChild(btn);
+  });
+
+  // Si la key actual no existe en la nueva categoría, elegir primera
+  if (data.keys.length && !data.keys.includes(state.key)) {
+    state.key = data.keys[0];
+    row.firstChild.classList.add('active');
+  }
+}
+
+// ========== CARGAR RANGO ACTUAL ==========
+async function loadCurrentRange() {
+  const r = await fetch(`/api/ranges/get?category=${state.category}&key=${state.key}`);
+  const data = await r.json();
+  state.grid = data.grid || {};
+  state.hasOverride = data.has_override;
+
+  document.getElementById('current-title').textContent = `${state.category} - ${state.key.replace(/_/g, ' ')}`;
+  document.getElementById('override-badge').style.display = state.hasOverride ? 'inline-block' : 'none';
+  renderMatrix();
+}
+
+// ========== RENDER MATRIZ ==========
+function renderMatrix() {
+  const m = document.getElementById('matrix');
+  m.innerHTML = '';
+  const hands = generateHands();
+  let count = 0;
+  hands.forEach(hand => {
+    const cell = document.createElement('div');
+    cell.className = 'cell';
+    cell.dataset.hand = hand;
+
+    const info = state.grid[hand];
+    if (info) {
+      cell.classList.add(info.action);
+      if (info.freq && info.freq < 100) {
+        const badge = document.createElement('span');
+        badge.className = 'freq-badge';
+        badge.textContent = info.freq;
+        cell.appendChild(badge);
+      }
+      if (info.action !== 'fold') count++;
+    } else {
+      cell.classList.add('fold');
+    }
+
+    cell.appendChild(document.createTextNode(hand));
+
+    // Click handlers
+    cell.onmousedown = (e) => {
+      e.preventDefault();
+      if (e.button === 2) {
+        // Right click: fold
+        delete state.grid[hand];
+      } else {
+        // Left click: aplicar acción actual
+        if (state.action === 'fold') {
+          delete state.grid[hand];
+        } else {
+          state.grid[hand] = { action: state.action, freq: state.freq };
+        }
+      }
+      renderMatrix();
+    };
+    cell.oncontextmenu = (e) => e.preventDefault();
+
+    // Drag para selección múltiple
+    cell.onmouseenter = (e) => {
+      if (e.buttons === 1) {
+        if (state.action === 'fold') {
+          delete state.grid[hand];
+        } else {
+          state.grid[hand] = { action: state.action, freq: state.freq };
+        }
+        renderMatrix();
+      } else if (e.buttons === 2) {
+        delete state.grid[hand];
+        renderMatrix();
+      }
+    };
+
+    m.appendChild(cell);
+  });
+
+  document.getElementById('hand-count').textContent = `${count} manos`;
+}
+
+// ========== SCENARIO BUTTONS ==========
+document.querySelectorAll('#scenario-row .pos-btn').forEach(btn => {
+  btn.onclick = async () => {
+    state.category = btn.dataset.cat;
+    document.querySelectorAll('#scenario-row .pos-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    updateBluffSectionVisibility();
+    await loadKeysForCategory();
+    await loadCurrentRange();
+  };
+});
+
+// ========== ACTION BUTTONS ==========
+document.querySelectorAll('.action-btn').forEach(btn => {
+  btn.onclick = () => {
+    state.action = btn.dataset.action;
+    document.querySelectorAll('.action-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+  };
+});
+
+// ========== FREQ INPUT ==========
+document.getElementById('freq-input').oninput = (e) => {
+  const v = parseInt(e.target.value);
+  state.freq = (v && v >= 1 && v <= 100) ? v : 100;
+};
+
+// ========== SAVE / RESET ==========
+function setStatus(msg, type) {
+  const sb = document.getElementById('status-bar');
+  sb.textContent = msg;
+  sb.className = 'status-bar ' + (type || '');
+  if (type === 'ok') setTimeout(() => { sb.textContent = ''; sb.className = 'status-bar'; }, 3000);
+}
+
+document.getElementById('save-btn').onclick = async () => {
+  setStatus('Guardando…', '');
+  try {
+    const r = await fetch('/api/ranges/save', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        category: state.category,
+        key: state.key,
+        grid: state.grid,
+      })
+    });
+    const data = await r.json();
+    if (data.ok) {
+      state.hasOverride = true;
+      document.getElementById('override-badge').style.display = 'inline-block';
+      setStatus('✓ Guardado. Helper actualizado.', 'ok');
+    } else {
+      setStatus('Error: ' + (data.error || 'desconocido'), 'err');
+    }
+  } catch (e) {
+    setStatus('Error de red: ' + e.message, 'err');
+  }
+};
+
+document.getElementById('reset-btn').onclick = async () => {
+  if (!confirm('¿Volver al rango GTO base? Se perderán los cambios para esta situación.')) return;
+  setStatus('Reseteando…', '');
+  const r = await fetch('/api/ranges/reset', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ category: state.category, key: state.key })
+  });
+  const data = await r.json();
+  if (data.ok) {
+    setStatus('✓ Reseteado a base GTO.', 'ok');
+    await loadCurrentRange();
+  }
+};
+
+// ========== EXPORT / IMPORT ==========
+document.getElementById('export-btn').onclick = () => {
+  window.location = '/api/ranges/export';
+};
+
+document.getElementById('import-btn').onclick = () => {
+  document.getElementById('import-file').click();
+};
+
+document.getElementById('import-file').onchange = async (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const text = await file.text();
+  let overrides;
+  try {
+    overrides = JSON.parse(text);
+  } catch (err) {
+    setStatus('Error: archivo JSON inválido', 'err');
+    return;
+  }
+  const r = await fetch('/api/ranges/import', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ overrides })
+  });
+  const data = await r.json();
+  if (data.ok) {
+    setStatus(`✓ Importados: ${data.imported_categories.join(', ')}`, 'ok');
+    await loadCurrentRange();
+  }
+};
+
+// ========== AUTO-DETECT BLUFFS ==========
+document.getElementById('detect-bluffs-btn').onclick = async () => {
+  // Preview (sin aplicar)
+  const r1 = await fetch('/api/ranges/auto_detect_bluffs', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      category: state.category,
+      key: state.key,
+      apply: false
+    })
+  });
+  const preview = await r1.json();
+
+  if (!preview.ok) {
+    setStatus('Error: ' + (preview.error || 'desconocido'), 'err');
+    return;
+  }
+
+  const n = preview.total_bluffs;
+  const handList = preview.bluffs_detected.sort().join(', ');
+
+  const catLabel = {
+    'VS_RFI': '3-bet',
+    'VS_3BET': '4-bet',
+    'VS_4BET': '5-bet'
+  }[state.category] || state.category;
+
+  if (!confirm(`Se detectaron ${n} manos como BLUFFS en ${catLabel} (${state.key.replace(/_/g, ' ')}):\n\n${handList}\n\n¿Aplicar la reclasificación?`)) {
+    return;
+  }
+
+  // Aplicar
+  const r2 = await fetch('/api/ranges/auto_detect_bluffs', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      category: state.category,
+      key: state.key,
+      apply: true
+    })
+  });
+  const result = await r2.json();
+  if (result.ok) {
+    setStatus(`✓ ${n} manos reclasificadas como bluff`, 'ok');
+    await loadCurrentRange();
+  }
+};
+
+// Mostrar/ocultar sección de detección según categoría
+function updateBluffSectionVisibility() {
+  const section = document.getElementById('bluff-detect-section');
+  // Solo mostrar para escenarios donde hay value/bluff a clasificar:
+  // VS_RFI (3-bet), VS_3BET (4-bet), VS_4BET (5-bet jam)
+  // NO en RFI - el Open no tiene bluffs como tal (las manos light se llaman "raise" sin más)
+  const showFor = ['VS_RFI', 'VS_3BET', 'VS_4BET'];
+  section.style.display = showFor.includes(state.category) ? 'block' : 'none';
+
+  // Actualizar texto del panel según contexto
+  const titleEl = document.getElementById('bluff-detect-title');
+  const descEl = document.getElementById('bluff-detect-desc');
+  if (titleEl && descEl) {
+    if (state.category === 'VS_RFI') {
+      titleEl.textContent = 'AUTO-DETECTAR 3-BET BLUFFS';
+      descEl.textContent = 'Manos que 3-betean pero no 4-betean por value vs un 4-bet → bluffs por blockers.';
+    } else if (state.category === 'VS_3BET') {
+      titleEl.textContent = 'AUTO-DETECTAR 4-BET BLUFFS';
+      descEl.textContent = 'Manos que 4-betean pero foldean a un 5-bet → bluffs por blockers (A2s-A5s, K-bajos).';
+    } else if (state.category === 'VS_4BET') {
+      titleEl.textContent = 'AUTO-DETECTAR 5-BET BLUFFS';
+      descEl.textContent = 'Pocas manos hacen 5-bet bluff; típicamente solo AA/KK/QQ/AKs van por value.';
+    }
+  }
+}
+
+// ========== INIT ==========
+(async () => {
+  // Activar RFI por default
+  document.querySelector('#scenario-row .pos-btn[data-cat="RFI"]').classList.add('active');
+  document.querySelector('.action-btn[data-action="raise"]').classList.add('active');
+  updateBluffSectionVisibility();
+  await loadKeysForCategory();
+  await loadCurrentRange();
+})();
+</script>
+{% endblock %}

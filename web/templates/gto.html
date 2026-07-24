@@ -1,0 +1,1009 @@
+{% extends 'base.html' %}
+{% block content %}
+
+<style>
+  /* Layout principal */
+  .gto-main {
+    display: grid;
+    grid-template-columns: minmax(500px, 1fr) minmax(380px, 1fr);
+    gap: 32px;
+    align-items: start;
+  }
+  @media (max-width: 980px) {
+    .gto-main { grid-template-columns: 1fr; }
+    .gto-left { position: static; }
+  }
+
+  /* Columna izquierda: matriz sticky */
+  .gto-left { position: sticky; top: 28px; }
+  .matrix-header {
+    display: flex; align-items: center; justify-content: space-between;
+    margin-bottom: 14px;
+  }
+  .step-label {
+    display: flex; align-items: center; gap: 12px;
+    font-size: 13px; letter-spacing: 2px; text-transform: uppercase;
+    color: #8a9788; font-family: monospace;
+  }
+  .step-number {
+    width: 24px; height: 24px; border-radius: 50%;
+    background: rgba(212, 160, 23, 0.15);
+    border: 1px solid rgba(212, 160, 23, 0.4);
+    color: #d4a017;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 11px; font-weight: bold;
+  }
+  .reset-btn {
+    background: transparent;
+    border: 1px solid rgba(232, 227, 211, 0.2);
+    color: #8a9788;
+    padding: 4px 12px; border-radius: 4px;
+    font-size: 11px; cursor: pointer; letter-spacing: 1px;
+    font-family: monospace;
+  }
+  .reset-btn:hover { color: #d4a017; border-color: #d4a017; }
+  .reset-btn.hidden { display: none; }
+  .matrix-wrap {
+    background: rgba(0,0,0,0.3);
+    padding: 14px; border-radius: 8px;
+    border: 1px solid rgba(212, 160, 23, 0.15);
+  }
+  .matrix-grid {
+    display: grid;
+    grid-template-columns: repeat(13, 1fr);
+    gap: 3px;
+  }
+  .cell {
+    aspect-ratio: 1;
+    border: none;
+    color: #e8e3d3;
+    font-size: clamp(9px, 1.2vw, 13px);
+    font-weight: bold;
+    font-family: monospace;
+    cursor: pointer; border-radius: 3px;
+    transition: transform 0.1s, box-shadow 0.1s, filter 0.1s;
+    display: flex; align-items: center; justify-content: center;
+    user-select: none;
+  }
+  /* Cuando NO hay rango cargado: backgrounds según tipo de mano */
+  .cell.pair    { background: #1a4a2e; color: #e8e3d3; }
+  .cell.suited  { background: #2a6b48; color: #e8e3d3; }
+  .cell.offsuit { background: #3d3d3d; color: #c8c3b3; }
+
+  /* Cuando hay rango: estas clases sobreescriben con !important */
+  /* Roles GTO - colores coherentes con el editor:
+     rojo = raise/value, naranja = bluff, verde = call */
+  .cell.role-value          { background: #c0392b !important; color: #fff !important; }
+  .cell.role-bluff          { background: #e67e22 !important; color: #fff !important; }
+  .cell.role-threebet_value { background: #c0392b !important; color: #fff !important; }
+  .cell.role-threebet_bluff { background: #e67e22 !important; color: #fff !important; }
+  .cell.role-fourbet_value  { background: #c0392b !important; color: #fff !important; }
+  .cell.role-fourbet_bluff  { background: #e67e22 !important; color: #fff !important; }
+  .cell.role-mixed          { background: #3498db !important; color: #fff !important; }
+  .cell.role-call           { background: #27ae60 !important; color: #fff !important; }
+  .cell.role-fivebet_jam    { background: #8e44ad !important; color: #fff !important; }
+  .cell.role-fold           { background: #1f1f1f !important; color: #888 !important; }
+
+  .cell:hover { filter: brightness(1.3); }
+  .cell.selected {
+    box-shadow: 0 0 0 2px #d4a017, 0 4px 12px rgba(212, 160, 23, 0.5);
+    transform: scale(1.12);
+    z-index: 2; position: relative;
+  }
+  .legend {
+    display: flex; gap: 16px; margin-top: 14px;
+    font-size: 11px; color: #8a9788;
+    font-family: monospace; letter-spacing: 1px;
+    flex-wrap: wrap;
+  }
+  .legend-dot {
+    display: inline-block; width: 11px; height: 11px;
+    border-radius: 2px; margin-right: 5px; vertical-align: middle;
+  }
+
+  /* Columna derecha: controles + resultado */
+  .gto-right { display: flex; flex-direction: column; gap: 24px; }
+  .gto-section { }
+  .section-header {
+    display: flex; align-items: center; gap: 12px;
+    margin-bottom: 12px;
+    font-size: 13px; letter-spacing: 2px; text-transform: uppercase;
+    color: #8a9788; font-family: monospace;
+  }
+  .button-row { display: flex; gap: 6px; flex-wrap: wrap; }
+  .scenario-btn-gto {
+    flex: 1 1 auto; min-width: 130px; padding: 11px 14px;
+    background: rgba(255,255,255,0.03);
+    border: 1px solid rgba(232, 227, 211, 0.1);
+    color: #e8e3d3; font-size: 13px;
+    cursor: pointer; border-radius: 6px;
+    font-family: inherit; transition: all 0.2s;
+    line-height: 1.3;
+  }
+  .scenario-btn-gto:hover { background: rgba(255,255,255,0.06); }
+  .scenario-btn-gto.active {
+    background: rgba(212, 160, 23, 0.15);
+    border-color: #d4a017;
+    color: #f4ecd5;
+    box-shadow: 0 0 0 1px rgba(212, 160, 23, 0.3);
+  }
+  .pos-row { display: flex; gap: 6px; flex-wrap: wrap; }
+  .pos-btn {
+    flex: 1; min-width: 56px; padding: 10px 12px;
+    background: rgba(255,255,255,0.03);
+    border: 1px solid rgba(232, 227, 211, 0.1);
+    color: #e8e3d3; font-size: 12px;
+    font-weight: bold; letter-spacing: 1px;
+    cursor: pointer; border-radius: 4px;
+    font-family: monospace;
+    transition: all 0.15s;
+  }
+  .pos-btn:hover { background: rgba(255,255,255,0.07); }
+  .pos-btn.active {
+    background: #d4a017; border-color: #d4a017; color: #0a1810;
+  }
+  .mode-toggle {
+    display: inline-flex;
+    gap: 4px;
+    padding: 4px;
+    margin: 4px 0 16px 0;
+    border: 1px solid rgba(212, 160, 23, 0.25);
+    border-radius: 8px;
+    background: rgba(0,0,0,0.24);
+  }
+  .mode-btn {
+    min-width: 82px;
+    padding: 8px 14px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: #a8b5a3;
+    cursor: pointer;
+    font-size: 12px;
+    font-family: monospace;
+    font-weight: bold;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+  }
+  .mode-btn.active {
+    background: #d4a017;
+    color: #0a1810;
+  }
+
+  /* Resultado */
+  .result-box {
+    padding: 24px 22px;
+    background: linear-gradient(135deg, rgba(212, 160, 23, 0.08) 0%, rgba(0,0,0,0.4) 100%);
+    border: 1px solid rgba(212, 160, 23, 0.3);
+    border-radius: 12px;
+    animation: slideUp 0.35s ease-out;
+  }
+  @keyframes slideUp {
+    from { opacity: 0; transform: translateY(10px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+  .result-top {
+    text-align: center;
+    border-bottom: 1px solid rgba(232, 227, 211, 0.08);
+    padding-bottom: 18px; margin-bottom: 14px;
+  }
+  .result-label {
+    font-size: 11px; color: #8a9788;
+    letter-spacing: 3px; text-transform: uppercase;
+    margin-bottom: 14px;
+    font-family: monospace;
+  }
+  .action-pill {
+    display: inline-block;
+    padding: 12px 28px;
+    border-radius: 8px;
+    color: #fff;
+    font-size: 17px;
+    font-weight: bold;
+    letter-spacing: 2px;
+    font-family: monospace;
+  }
+  .result-context {
+    margin-top: 14px;
+    font-size: 13px;
+    color: #a8b5a3;
+  }
+  .hand-big {
+    font-family: monospace;
+    font-size: 22px;
+    color: #d4a017;
+    font-weight: bold;
+    margin-right: 10px;
+  }
+  .explanation {
+    color: #e8e3d3;
+    font-size: 14px;
+    line-height: 1.6;
+    margin: 12px 0;
+  }
+  .key-concept-box {
+    background: rgba(212, 160, 23, 0.08);
+    border-left: 3px solid #d4a017;
+    padding: 12px 14px;
+    margin-top: 12px;
+    font-style: italic;
+    color: #d4d0a8;
+    font-size: 13px;
+  }
+  .postflop-plan-box {
+    background: rgba(52, 152, 219, 0.06);
+    border-left: 3px solid #3498db;
+    padding: 12px 14px;
+    margin-top: 10px;
+    color: #a8b5a3;
+    font-size: 13px;
+  }
+  .placeholder {
+    padding: 40px 20px;
+    text-align: center;
+    color: #5a6858;
+    font-style: italic;
+  }
+  .placeholder-icon {
+    font-size: 30px;
+    margin-bottom: 12px;
+    letter-spacing: 8px;
+    color: #3d4d3d;
+  }
+
+  .odds-tools {
+    margin-top: 26px;
+    background: rgba(0,0,0,0.28);
+    border: 1px solid rgba(212, 160, 23, 0.14);
+    border-radius: 10px;
+    padding: 16px;
+  }
+  .odds-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(240px, 1fr));
+    gap: 16px;
+  }
+  @media (max-width: 860px) {
+    .odds-grid { grid-template-columns: 1fr; }
+  }
+  .odds-card {
+    background: rgba(0,0,0,0.24);
+    border: 1px solid rgba(232, 227, 211, 0.09);
+    border-radius: 8px;
+    padding: 14px;
+  }
+  .odds-title {
+    font-size: 11px; letter-spacing: 1.6px; text-transform: uppercase;
+    color: #8a9788; font-family: monospace; margin-bottom: 10px;
+  }
+  .odds-row {
+    display: flex; gap: 8px; align-items: center; flex-wrap: wrap;
+    margin-bottom: 10px;
+  }
+  .odds-input, .odds-select {
+    background: rgba(0,0,0,0.4);
+    color: #e8e3d3;
+    border: 1px solid rgba(232, 227, 211, 0.15);
+    border-radius: 4px;
+    padding: 7px 9px;
+    font-family: monospace;
+    font-size: 12px;
+  }
+  .odds-chip {
+    display: inline-block;
+    padding: 7px 9px;
+    border-radius: 4px;
+    font-family: monospace;
+    font-size: 12px;
+    color: #d4d0a8;
+    background: rgba(212, 160, 23, 0.12);
+    border: 1px solid rgba(212, 160, 23, 0.35);
+  }
+  .odds-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+  }
+  .odds-table th, .odds-table td {
+    padding: 7px 6px;
+    border-bottom: 1px solid rgba(255,255,255,0.06);
+    text-align: left;
+  }
+  .odds-table th {
+    color: #d4a017;
+    font-size: 10px;
+    letter-spacing: 1.2px;
+    text-transform: uppercase;
+    font-family: monospace;
+  }
+  .outs-ref {
+    margin-top: 10px;
+    border-top: 1px solid rgba(255,255,255,0.06);
+    padding-top: 10px;
+    font-size: 11px;
+    color: #a8b5a3;
+    line-height: 1.5;
+  }
+</style>
+
+<h2 style="margin-bottom: 6px;">Helper</h2>
+<p id="helper-subtitle" style="color: #a8b5a3; margin-bottom: 12px; font-size: 13px;">
+  Consultá cualquier situación preflop. 6-max NL cash 100bb.
+</p>
+
+<div class="mode-toggle" aria-label="Modo de rangos">
+  <button class="mode-btn active" data-mode="cash" type="button">Cash</button>
+  <button class="mode-btn" data-mode="mtt" type="button">MTT</button>
+</div>
+
+<div style="margin-bottom: 24px;">
+  <a href="{{ url_for('ranges_editor') }}" class="btn btn-secondary" style="font-size: 11px;">✏️ Editar rangos</a>
+</div>
+
+<div class="gto-main">
+
+  <div class="gto-left">
+    <div class="matrix-header">
+      <div class="step-label">
+        <span class="step-number">4</span>
+        <span>Tu mano</span>
+      </div>
+      <button class="reset-btn hidden" id="reset-btn">Limpiar</button>
+    </div>
+    <div class="matrix-wrap">
+      <div class="matrix-grid" id="matrix"></div>
+    </div>
+    <div class="legend" id="legend-default">
+      <span><span class="legend-dot" style="background:#1a4a2e"></span>Pares</span>
+      <span><span class="legend-dot" style="background:#2a6b48"></span>Suited</span>
+      <span><span class="legend-dot" style="background:#3d3d3d"></span>Offsuit</span>
+    </div>
+    <div class="legend" id="legend-range" style="display:none; flex-direction: column; gap: 8px;">
+      <div style="display: flex; gap: 16px; flex-wrap: wrap;">
+        <span><span class="legend-dot" style="background:#c0392b"></span>RAISE</span>
+        <span><span class="legend-dot" style="background:#e67e22"></span>BLUFF</span>
+        <span><span class="legend-dot" style="background:#27ae60"></span>CALL</span>
+        <span><span class="legend-dot" style="background:#3498db"></span>MIXED</span>
+        <span><span class="legend-dot" style="background:#8e44ad"></span>5-BET JAM</span>
+        <span><span class="legend-dot" style="background:#2a2a2a; border:1px solid #444;"></span>FOLD</span>
+      </div>
+      <div style="font-size: 11px; color: #8a9788; padding-top: 6px; border-top: 1px solid rgba(255,255,255,0.05);">
+        Las celdas con <b>gradiente diagonal</b> son MIXED: porcentaje de la acción principal vs fold. Pasá el mouse sobre cualquier celda para ver la frecuencia exacta.
+      </div>
+    </div>
+  </div>
+
+  <div class="gto-right">
+    <div class="gto-section">
+      <div class="section-header">
+        <span class="step-number">1</span>
+        <span>Situación</span>
+      </div>
+      <div class="button-row" id="scenario-row"></div>
+    </div>
+
+    <div class="gto-section">
+      <div class="section-header">
+        <span class="step-number">2</span>
+        <span>Tu posición</span>
+      </div>
+      <div class="pos-row" id="hero-pos-row"></div>
+    </div>
+
+    <div class="gto-section" id="opp-section" style="display:none;">
+      <div class="section-header">
+        <span class="step-number">3</span>
+        <span id="opp-label">¿Quién abrió?</span>
+      </div>
+      <div class="pos-row" id="opp-row"></div>
+    </div>
+
+    <div id="result-area">
+      <div class="placeholder">
+        <div class="placeholder-icon">♣ ♥ ♦ ♠</div>
+        <p>Elegí una mano en la matriz para ver la acción recomendada</p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="odds-tools">
+  <div class="section-header" style="margin-bottom: 14px;">
+    <span class="step-number">5</span>
+    <span>Odds y Pot Odds</span>
+  </div>
+
+  <div class="odds-grid">
+    <div class="odds-card">
+      <div class="odds-title">Odds de ligar (outs)</div>
+      <div class="odds-row">
+        <label for="outs-input" style="font-size:12px;color:#a8b5a3;">Outs:</label>
+        <input id="outs-input" class="odds-input" type="number" min="0" max="20" value="9" />
+        <select id="street-select" class="odds-select">
+          <option value="flop_turn">Flop → Turn</option>
+          <option value="turn_river">Turn → River</option>
+          <option value="flop_river">Flop → River</option>
+        </select>
+      </div>
+      <div class="odds-row">
+        <span class="odds-chip">Exacta: <b id="hit-exact">0.0%</b></span>
+        <span class="odds-chip">Regla 2/4: <b id="hit-approx">0.0%</b></span>
+      </div>
+      <div class="outs-ref">
+        <b style="color:#d4a017;">Outs típicos:</b><br>
+        • Proyecto de color: <b>9</b><br>
+        • Escalera a dos puntas (OESD): <b>8</b><br>
+        • Gutshot: <b>4</b><br>
+        • Par a set (en flop): <b>2</b><br>
+        • 2 overcards vs par: <b>6</b><br>
+        • FD + OESD combo: <b>15</b><br>
+        • FD + gutshot combo: <b>12</b>
+      </div>
+    </div>
+
+    <div class="odds-card">
+      <div class="odds-title">Equity minima para pagar</div>
+      <table class="odds-table">
+        <thead>
+          <tr><th>Size rival</th><th>Equity necesaria</th></tr>
+        </thead>
+        <tbody id="pot-odds-table"></tbody>
+      </table>
+      <div class="odds-row" style="margin-top:10px;">
+        <label for="custom-bet-size" style="font-size:12px;color:#a8b5a3;">Custom %pot:</label>
+        <input id="custom-bet-size" class="odds-input" type="number" min="1" max="300" value="50" />
+        <span class="odds-chip">Need: <b id="custom-need">0.0%</b></span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const RANKS = ['A','K','Q','J','T','9','8','7','6','5','4','3','2'];
+const POSITIONS = ['UTG', 'MP', 'CO', 'BTN', 'SB', 'BB'];
+
+const SCENARIOS = [
+  { key: 'rfi',          label: 'RFI', sub: 'sos el primero' },
+  { key: 'facing_open',  label: 'vs Open', sub: '' },
+  { key: 'facing_3bet',  label: 'vs 3-Bet', sub: 'abriste, te 3-betearon' },
+  { key: 'facing_4bet',  label: 'vs 4-Bet', sub: 'hiciste 3-bet, te 4-betearon' },
+  { key: 'squeeze',      label: 'Squeeze', sub: 'open + caller' },
+];
+
+const ACTION_COLORS = {
+  // RAISE/VALUE = rojo, BLUFF = naranja, CALL = verde
+  value: '#c0392b', threebet_value: '#c0392b', fourbet_value: '#c0392b',
+  '3bet_value': '#c0392b', '4bet_value': '#c0392b',
+  raise: '#c0392b',
+  bluff: '#e67e22', threebet_bluff: '#e67e22', fourbet_bluff: '#e67e22',
+  '3bet_bluff': '#e67e22', '4bet_bluff': '#e67e22',
+  fivebet_jam: '#8e44ad', '5bet_jam': '#8e44ad',
+  mixed: '#3498db',
+  call: '#27ae60',
+  fold: '#7f8c8d'
+};
+
+const state = {
+  mode: 'cash',
+  scenario: 'rfi',
+  heroPos: 'BTN',
+  oppPos: null,
+  hand: null,
+  matrix: {},
+};
+
+function clamp(n, min, max) {
+  return Math.max(min, Math.min(max, n));
+}
+
+function pct(n) {
+  return `${(n * 100).toFixed(1)}%`;
+}
+
+function calcHitChance(outs, mode) {
+  const o = clamp(Number(outs) || 0, 0, 20);
+  if (mode === 'flop_turn') return o / 47;
+  if (mode === 'turn_river') return o / 46;
+  return 1 - ((47 - o) / 47) * ((46 - o) / 46);
+}
+
+function calcApproxHit(outs, mode) {
+  const o = clamp(Number(outs) || 0, 0, 20);
+  if (mode === 'flop_river') return clamp((o * 4) / 100, 0, 1);
+  return clamp((o * 2) / 100, 0, 1);
+}
+
+function needEquityVsBetPctPot(betPct) {
+  const b = Math.max(0, (Number(betPct) || 0) / 100);
+  if (b <= 0) return 0;
+  // Villain bets b*P into P. Hero calls b*P.
+  // Required equity = call / final_pot = bP / (P + 2bP) = b / (1+2b)
+  return b / (1 + 2 * b);
+}
+
+function renderOddsTools() {
+  const outsInput = document.getElementById('outs-input');
+  const streetSelect = document.getElementById('street-select');
+  const hitExactEl = document.getElementById('hit-exact');
+  const hitApproxEl = document.getElementById('hit-approx');
+  const tableBody = document.getElementById('pot-odds-table');
+  const customInput = document.getElementById('custom-bet-size');
+  const customNeedEl = document.getElementById('custom-need');
+
+  function updateHit() {
+    const outs = clamp(Number(outsInput.value) || 0, 0, 20);
+    outsInput.value = outs;
+    const mode = streetSelect.value;
+    hitExactEl.textContent = pct(calcHitChance(outs, mode));
+    hitApproxEl.textContent = pct(calcApproxHit(outs, mode));
+  }
+
+  function updatePotOdds() {
+    const presets = [33, 66, 100, 125];
+    tableBody.innerHTML = '';
+    for (const p of presets) {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td>${p}% pot</td><td><b>${(needEquityVsBetPctPot(p) * 100).toFixed(1)}%</b></td>`;
+      tableBody.appendChild(tr);
+    }
+    const custom = clamp(Number(customInput.value) || 0, 1, 300);
+    customInput.value = custom;
+    customNeedEl.textContent = `${(needEquityVsBetPctPot(custom) * 100).toFixed(1)}%`;
+  }
+
+  outsInput.addEventListener('input', updateHit);
+  streetSelect.addEventListener('change', updateHit);
+  customInput.addEventListener('input', updatePotOdds);
+
+  updateHit();
+  updatePotOdds();
+}
+
+function handAt(i, j) {
+  if (i === j) return RANKS[i] + RANKS[j];
+  if (i < j) return RANKS[i] + RANKS[j] + 's';
+  return RANKS[j] + RANKS[i] + 'o';
+}
+
+function cellTypeClass(i, j) {
+  if (i === j) return 'pair';
+  if (i < j) return 'suited';
+  return 'offsuit';
+}
+
+function buildMatrix() {
+  const m = document.getElementById('matrix');
+  m.innerHTML = '';
+  for (let i = 0; i < 13; i++) {
+    for (let j = 0; j < 13; j++) {
+      const cell = document.createElement('div');
+      cell.className = 'cell ' + cellTypeClass(i, j);
+      const hand = handAt(i, j);
+      cell.textContent = hand;
+      cell.dataset.hand = hand;
+      cell.dataset.idx = i * 13 + j;
+      cell.addEventListener('click', () => {
+        state.hand = hand;
+        render();
+      });
+      m.appendChild(cell);
+    }
+  }
+}
+
+function needsOpp() {
+  return ['facing_open', 'facing_3bet', 'facing_4bet', 'squeeze'].includes(state.scenario);
+}
+
+function availableScenarios() {
+  if (state.mode === 'mtt') {
+    return SCENARIOS.filter(s => s.key !== 'squeeze');
+  }
+  return SCENARIOS;
+}
+
+function updateModeUi() {
+  document.querySelectorAll('.mode-btn').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.mode === state.mode);
+  });
+  const subtitle = document.getElementById('helper-subtitle');
+  subtitle.textContent = state.mode === 'mtt'
+    ? 'Tablas MTT 100bb simples del PDF. LJ se muestra como UTG y HJ como MP.'
+    : 'Consulta cualquier situacion preflop. 6-max NL cash 100bb.';
+}
+
+function getOppLabel() {
+  return {
+    facing_open: '¿Quién abrió?',
+    facing_3bet: '¿Quién te 3-beteó?',
+    facing_4bet: '¿Quién te 4-beteó?',
+    squeeze: '¿Quién abrió?',
+  }[state.scenario] || '¿Oponente?';
+}
+
+function getOppParamKey() {
+  return {
+    facing_open: 'opener_pos',
+    facing_3bet: 'threebetter_pos',
+    facing_4bet: 'fourbetter_pos',
+    squeeze: 'opener_pos',
+  }[state.scenario];
+}
+
+function buildParams() {
+  const params = { mode: state.mode, scenario: state.scenario, hero_pos: state.heroPos };
+  if (needsOpp() && state.oppPos) {
+    params[getOppParamKey()] = state.oppPos;
+  }
+  return params;
+}
+
+async function loadMatrix() {
+  if (needsOpp() && !state.oppPos) {
+    state.matrix = {};
+    paintMatrix();
+    return;
+  }
+  const r = await fetch('/api/gto/matrix', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(buildParams()),
+  });
+  state.matrix = await r.json();
+  paintMatrix();
+}
+
+function paintMatrix() {
+  const cells = document.querySelectorAll('.cell');
+  const hasRange = Object.keys(state.matrix).length > 0;
+
+  document.getElementById('legend-default').style.display = hasRange ? 'none' : 'flex';
+  document.getElementById('legend-range').style.display = hasRange ? 'flex' : 'none';
+
+  // Mapeo role → color exacto para gradientes
+  // RAISE/VALUE = rojo, BLUFF = naranja, CALL = verde
+  const ROLE_COLORS = {
+    'value':         '#c0392b',
+    'bluff':         '#e67e22',
+    'raise':         '#c0392b',
+    '3bet_value':    '#c0392b',
+    '3bet_bluff':    '#e67e22',
+    '4bet_value':    '#c0392b',
+    '4bet_bluff':    '#e67e22',
+    '5bet_jam':      '#8e44ad',
+    'call':          '#27ae60',
+    'mixed':         '#3498db',
+    'fold':          '#2a2a2a',
+  };
+
+  // Mapeo role → clase CSS
+  const ROLE_TO_CSS = {
+    'value':         'role-value',
+    'bluff':         'role-bluff',
+    'mixed':         'role-mixed',
+    'call':          'role-call',
+    'fold':          'role-fold',
+    '3bet_value':    'role-threebet_value',
+    '3bet_bluff':    'role-threebet_bluff',
+    '4bet_value':    'role-fourbet_value',
+    '4bet_bluff':    'role-fourbet_bluff',
+    '5bet_jam':      'role-fivebet_jam',
+  };
+
+  cells.forEach(cell => {
+    const hand = cell.dataset.hand;
+    const idx = parseInt(cell.dataset.idx);
+    const i = Math.floor(idx / 13);
+    const j = idx % 13;
+    cell.className = 'cell ' + cellTypeClass(i, j);
+    // Limpiar TODOS los inline styles previos
+    cell.style.background = '';
+    cell.style.backgroundImage = '';
+    cell.style.color = '';
+    cell.title = hand;
+
+    if (hasRange) {
+      const entry = state.matrix[hand];
+      if (entry) {
+        // Compat: si entry es string (formato viejo), convertimos a objeto
+        const data = typeof entry === 'string'
+          ? { role: entry, freq: 100 }
+          : entry;
+        const role = data.role;
+        const freq = data.freq || 100;
+
+        if (role === 'mixed' && data.primary && freq < 100) {
+          // Mixed con primary action: gradiente entre primary y fold
+          const primaryColor = ROLE_COLORS[data.primary] || '#c0392b';
+          const foldColor = '#2a2a2a';
+          cell.style.backgroundImage = `linear-gradient(135deg, ${primaryColor} 0%, ${primaryColor} ${freq}%, ${foldColor} ${freq}%, ${foldColor} 100%)`;
+          cell.style.color = '#fff';
+          cell.title = `${hand}: ${data.primary} ${freq}% / fold ${100-freq}%`;
+        } else {
+          // Pura: aplicar clase CSS sólida
+          const cssClass = ROLE_TO_CSS[role] || 'role-fold';
+          cell.classList.add(cssClass);
+          cell.title = freq < 100
+            ? `${hand}: ${role} ${freq}%`
+            : `${hand}: ${role}`;
+        }
+      } else {
+        cell.classList.add('role-fold');
+        cell.title = `${hand}: fold`;
+      }
+    }
+
+    if (state.hand === hand) cell.classList.add('selected');
+  });
+}
+
+async function fetchAdvice() {
+  const params = buildParams();
+  params.hand = state.hand;
+  const r = await fetch('/api/gto', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(params),
+  });
+  return await r.json();
+}
+
+async function render() {
+  updateModeUi();
+  if (!availableScenarios().some(s => s.key === state.scenario)) {
+    state.scenario = 'rfi';
+    state.oppPos = null;
+    state.hand = null;
+  }
+
+  // 1. Escenarios
+  const scenarioRow = document.getElementById('scenario-row');
+  scenarioRow.innerHTML = '';
+  for (const s of availableScenarios()) {
+    const btn = document.createElement('button');
+    btn.className = 'scenario-btn-gto' + (state.scenario === s.key ? ' active' : '');
+    btn.innerHTML = s.label + (s.sub ? `<br><span style="font-size:10px;color:#8a9788;letter-spacing:1px;font-family:monospace;">${s.sub}</span>` : '');
+    btn.onclick = () => {
+      state.scenario = s.key;
+      state.oppPos = null;
+      state.hand = null;
+      render();
+    };
+    scenarioRow.appendChild(btn);
+  }
+
+  // 2. Hero pos
+  // Filtros de posiciones válidas para Hero según escenario
+  // Orden preflop: UTG(0), MP(1), CO(2), BTN(3), SB(4), BB(5)
+  const POS_IDX = {UTG:0, MP:1, CO:2, BTN:3, SB:4, BB:5};
+  const posRow = document.getElementById('hero-pos-row');
+  posRow.innerHTML = '';
+  let availablePos = [...POSITIONS];
+
+  if (state.scenario === 'rfi') {
+    // BB no abre primero
+    availablePos = availablePos.filter(p => p !== 'BB');
+  } else if (state.scenario === 'facing_open') {
+    // Tu posición debe actuar DESPUÉS del opener. Necesita haber alguien antes.
+    // UTG nunca puede enfrentar un open (es el primero en actuar)
+    availablePos = availablePos.filter(p => p !== 'UTG');
+  } else if (state.scenario === 'facing_3bet') {
+    // Vos abriste, te 3-betearon. Necesita haber alguien después.
+    // BB no puede facing_3bet (BB no abre primero)
+    // El 3-better debe actuar después que vos, entonces no podés ser SB ni BB (casi)
+    // Actually: si vos sos SB, BB puede 3-betearte. Esto sí existe.
+    // Si sos BB no abriste primero (excepto en casos raros). Lo dejamos fuera.
+    availablePos = availablePos.filter(p => p !== 'BB');
+  } else if (state.scenario === 'facing_4bet') {
+    // Vos hiciste 3-bet, te 4-betearon.
+    // El 4-better es el opener original, actuó ANTES que vos.
+    // Entonces UTG NO PUEDE facing_4bet (no hay nadie que abriera antes que UTG).
+    availablePos = availablePos.filter(p => p !== 'UTG');
+  } else if (state.scenario === 'squeeze') {
+    // Hubo open + caller, vos squeezeás.
+    // Vos actuás DESPUÉS de open y caller. Necesita haber al menos 2 antes.
+    // UTG y MP no pueden squeezear (no hay suficiente acción antes).
+    availablePos = availablePos.filter(p => p !== 'UTG' && p !== 'MP');
+  }
+
+  if (!availablePos.includes(state.heroPos)) {
+    state.heroPos = availablePos[availablePos.length - 1];
+  }
+  for (const p of availablePos) {
+    const btn = document.createElement('button');
+    btn.className = 'pos-btn' + (state.heroPos === p ? ' active' : '');
+    btn.textContent = p;
+    btn.onclick = () => {
+      state.heroPos = p;
+      // No reseteamos oppPos ciegamente. Verificamos si sigue siendo válido
+      // en el nuevo contexto. Si no es válido, lo limpia automáticamente
+      // más abajo en el código de "Opp pos".
+      if (state.oppPos) {
+        const newHeroIdx = POS_IDX[p];
+        const oppIdx = POS_IDX[state.oppPos];
+        let stillValid = true;
+
+        if (state.scenario === 'facing_open' || state.scenario === 'squeeze') {
+          // Opener debe estar ANTES que hero y no ser BB
+          stillValid = (oppIdx < newHeroIdx) && (state.oppPos !== 'BB');
+        } else if (state.scenario === 'facing_3bet') {
+          // 3-better debe estar DESPUÉS que hero
+          stillValid = (oppIdx > newHeroIdx);
+        } else if (state.scenario === 'facing_4bet') {
+          // 4-better era opener original, ANTES que hero
+          stillValid = (oppIdx < newHeroIdx) && (state.oppPos !== 'BB');
+        }
+
+        if (!stillValid) {
+          state.oppPos = null;
+        }
+        // Si sigue siendo válido, mantenemos la selección
+      }
+      state.hand = null;
+      render();
+    };
+    posRow.appendChild(btn);
+  }
+
+  // 3. Opp pos — filtrado según escenario y hero pos
+  const oppSection = document.getElementById('opp-section');
+  if (needsOpp()) {
+    oppSection.style.display = 'block';
+    document.getElementById('opp-label').textContent = getOppLabel();
+    const oppRow = document.getElementById('opp-row');
+    oppRow.innerHTML = '';
+
+    let validOpps = POSITIONS.filter(p => p !== state.heroPos);
+    const heroIdx = POS_IDX[state.heroPos];
+
+    if (state.scenario === 'facing_open' || state.scenario === 'squeeze') {
+      // Opener actuó antes que hero. BB nunca puede ser opener.
+      validOpps = validOpps.filter(p => POS_IDX[p] < heroIdx && p !== 'BB');
+    } else if (state.scenario === 'facing_3bet') {
+      // 3-better actuó después que hero (vos abriste primero)
+      validOpps = validOpps.filter(p => POS_IDX[p] > heroIdx);
+    } else if (state.scenario === 'facing_4bet') {
+      // 4-better era el opener original, actuó ANTES que hero
+      // BB no puede ser opener original
+      validOpps = validOpps.filter(p => POS_IDX[p] < heroIdx && p !== 'BB');
+    }
+
+    // Si la opp pos actual no está en las válidas, resetear
+    if (state.oppPos && !validOpps.includes(state.oppPos)) {
+      state.oppPos = null;
+    }
+
+    for (const p of validOpps) {
+      const btn = document.createElement('button');
+      btn.className = 'pos-btn' + (state.oppPos === p ? ' active' : '');
+      btn.textContent = p;
+      btn.onclick = () => {
+        state.oppPos = p;
+        state.hand = null;
+        render();
+      };
+      oppRow.appendChild(btn);
+    }
+  } else {
+    oppSection.style.display = 'none';
+  }
+
+  // 4. Matriz
+  await loadMatrix();
+
+  // 5. Reset
+  const resetBtn = document.getElementById('reset-btn');
+  if (state.hand) {
+    resetBtn.classList.remove('hidden');
+    resetBtn.onclick = () => { state.hand = null; render(); };
+  } else {
+    resetBtn.classList.add('hidden');
+  }
+
+  // 6. Resultado
+  const resultArea = document.getElementById('result-area');
+  if (state.hand) {
+    const data = await fetchAdvice();
+    renderResult(data);
+  } else {
+    resultArea.innerHTML = `
+      <div class="placeholder">
+        <div class="placeholder-icon">♣ ♥ ♦ ♠</div>
+        <p>Elegí una mano en la matriz para ver la acción recomendada</p>
+      </div>
+    `;
+  }
+}
+
+function renderResult(data) {
+  const role = (data.role || 'fold').replace(/-/g, '_');
+  const color = ACTION_COLORS[role] || '#7f8c8d';
+  const action = data.action || '?';
+
+  let contextText = `desde <b style="color:#f4ecd5;">${state.heroPos}</b>`;
+  if (state.oppPos) {
+    const verb = {
+      facing_open: 'vs open de',
+      facing_3bet: 'vs 3-bet de',
+      facing_4bet: 'vs 4-bet de',
+      squeeze: 'vs open de',
+    }[state.scenario] || 'vs';
+    contextText += ` ${verb} <b style="color:#f4ecd5;">${state.oppPos}</b>`;
+    if (state.scenario === 'squeeze') contextText += ' + caller';
+  }
+
+  let html = `
+    <div class="result-box">
+      <div class="result-top">
+        <div class="result-label">Acción recomendada</div>
+        <div class="action-pill" style="background:${color}; box-shadow: 0 8px 20px ${color}40;">
+          ${action}
+        </div>
+        <div class="result-context">
+          <span class="hand-big">${state.hand}</span>
+          <span>${contextText}</span>
+        </div>
+      </div>
+  `;
+
+  // Mostrar frecuencia si es mixed
+  if (data.is_mixed && data.frequency !== undefined) {
+    const primaryColor = ACTION_COLORS[role] || '#c0392b';
+    const foldFreq = data.fold_frequency || (100 - data.frequency);
+    html += `
+      <div class="freq-display" style="margin: 16px 0; padding: 12px; background: rgba(0,0,0,0.3); border-radius: 6px;">
+        <div style="font-size: 11px; color: #8a9788; letter-spacing: 1.5px; margin-bottom: 8px;">
+          FRECUENCIA
+        </div>
+        <div style="display: flex; gap: 4px; height: 32px; border-radius: 4px; overflow: hidden; margin-bottom: 8px;">
+          <div style="flex: ${data.frequency}; background: ${primaryColor}; display: flex; align-items: center; justify-content: center; color: white; font-weight: bold; font-family: monospace;">
+            ${data.frequency}%
+          </div>
+          <div style="flex: ${foldFreq}; background: #2a2a2a; display: flex; align-items: center; justify-content: center; color: #8a9788; font-weight: bold; font-family: monospace;">
+            ${foldFreq}%
+          </div>
+        </div>
+        <div style="font-size: 12px; color: #a8b5a3;">
+          ${action} <b style="color: ${primaryColor};">${data.frequency}%</b> del tiempo,
+          FOLD <b style="color: #c0392b;">${foldFreq}%</b> del tiempo
+        </div>
+        <div style="font-size: 11px; color: #8a9788; margin-top: 8px; font-style: italic;">
+          💡 Mano MIXED: jugá según el rival. Vs fish/loose: más raise. Vs nits/regs: más fold.
+        </div>
+      </div>
+    `;
+  }
+
+  html += `<div class="explanation">${data.explanation || ''}</div>`;
+
+  if (data.postflop_plan) {
+    html += `<div class="postflop-plan-box">📋 ${data.postflop_plan}</div>`;
+  }
+  if (data.key_concept) {
+    html += `<div class="key-concept-box">💡 ${data.key_concept}</div>`;
+  }
+  html += `</div>`;
+
+  document.getElementById('result-area').innerHTML = html;
+}
+
+document.querySelectorAll('.mode-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const nextMode = btn.dataset.mode;
+    if (state.mode === nextMode) return;
+    state.mode = nextMode;
+    if (state.mode === 'mtt' && state.scenario === 'squeeze') {
+      state.scenario = 'rfi';
+    }
+    state.oppPos = null;
+    state.hand = null;
+    render();
+  });
+});
+
+buildMatrix();
+renderOddsTools();
+render();
+</script>
+
+{% endblock %}

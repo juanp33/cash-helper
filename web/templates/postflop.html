@@ -1,0 +1,152 @@
+{% extends 'base.html' %}
+{% block content %}
+
+<style>
+  .subnav {
+    display: flex; gap: 4px; margin-bottom: 20px;
+    border-bottom: 1px solid rgba(212, 160, 23, 0.2);
+  }
+  .subnav a {
+    padding: 10px 18px;
+    color: #8a9788; text-decoration: none;
+    font-size: 12px; font-family: monospace;
+    letter-spacing: 1.5px; text-transform: uppercase;
+    border-bottom: 2px solid transparent;
+    transition: all 0.15s;
+  }
+  .subnav a:hover { color: #d4a017; }
+  .subnav a.active {
+    color: #d4a017;
+    border-bottom-color: #d4a017;
+  }
+  .filter-bar {
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+    margin-bottom: 12px; padding: 10px 14px;
+    background: rgba(0,0,0,0.3); border-radius: 6px;
+    border: 1px solid rgba(212, 160, 23, 0.15);
+  }
+  .filter-label {
+    font-size: 11px; color: #8a9788; font-family: monospace;
+    letter-spacing: 1.5px; text-transform: uppercase;
+  }
+  .stake-pill {
+    padding: 5px 12px; border-radius: 999px;
+    font-size: 11px; font-family: monospace; font-weight: bold;
+    text-decoration: none; letter-spacing: 1px;
+    background: rgba(232, 227, 211, 0.05);
+    color: #a8b5a3;
+    border: 1px solid rgba(232, 227, 211, 0.1);
+  }
+  .stake-pill:hover { color: #d4a017; }
+  .stake-pill.active { background: #d4a017; color: #0a1810; border-color: #d4a017; }
+  .session-banner {
+    margin-bottom: 16px; padding: 10px 14px;
+    background: rgba(212, 160, 23, 0.08);
+    border-left: 3px solid #d4a017;
+    border-radius: 4px;
+    font-size: 13px; color: #d4d0a8;
+    display: flex; align-items: center; justify-content: space-between; gap: 14px;
+    flex-wrap: wrap;
+  }
+  .session-banner b { color: #f4ecd5; }
+</style>
+
+<div class="subnav">
+  <a href="{{ url_for('postflop', session=nav_session, stake=nav_stake) }}" class="active">Postflop</a>
+  <a href="{{ url_for('mistakes', session=nav_session, stake=nav_stake) }}">Preflop</a>
+  <a href="{{ url_for('showdown_ev', session=nav_session, stake=nav_stake) }}">Calls (Showdown EV)</a>
+  <a href="{{ url_for('bluff_analyzer', session=nav_session, stake=nav_stake) }}">Bluffs River</a>
+  <a href="{{ url_for('study') }}">Estudio</a>
+</div>
+
+{% if current_session %}
+<div class="session-banner">
+  <div>Filtrando por sesión: <b>{{ current_session.label }}</b> · {{ current_session.hands }} manos</div>
+  <a href="{{ url_for('postflop', severity=severity, line=current_line, stake=current_stake) }}" class="stake-pill">✕ Limpiar sesión</a>
+</div>
+{% endif %}
+
+{% if global_stakes and global_stakes|length > 1 %}
+<div class="filter-bar">
+  <span class="filter-label">Nivel{% if current_session %} (en sesión){% endif %}:</span>
+  <a href="{{ url_for('postflop', severity=severity, line=current_line, session=current_session_id) }}" class="stake-pill {% if current_stake is none %}active{% endif %}">
+    Todos
+  </a>
+  {% for s in global_stakes %}
+    {% set session_n = namespace(value=0) %}
+    {% if current_session %}
+      {% for ss in available_stakes %}
+        {% if (ss.bb - s.bb)|abs < 0.0001 %}{% set session_n.value = ss.n %}{% endif %}
+      {% endfor %}
+    {% endif %}
+    <a href="{{ url_for('postflop', severity=severity, line=current_line, stake=s.bb, session=current_session_id) }}"
+       class="stake-pill {% if current_stake is not none and (current_stake - s.bb)|abs < 0.0001 %}active{% endif %}"
+       {% if current_session and session_n.value == 0 %}style="opacity: 0.4;"{% endif %}>
+      {{ s.label }}{% if current_session %} ({{ session_n.value }}){% endif %}
+    </a>
+  {% endfor %}
+</div>
+{% endif %}
+
+<h2>Análisis postflop por línea</h2>
+<p style="color: #a8b5a3; margin-bottom: 16px;">
+  Cada acción postflop tuya analizada con su tipo de línea (cbet, donk, c-raise, probe, etc.),
+  equity real vs rango estimado, y evaluación conceptual.
+</p>
+
+<div style="margin-bottom: 16px;">
+  <a href="{{ url_for('postflop', severity='major', stake=current_stake, session=current_session_id) }}" class="btn {% if severity != 'major' %}btn-secondary{% endif %}">Errores graves</a>
+  <a href="{{ url_for('postflop', severity='minor', stake=current_stake, session=current_session_id) }}" class="btn {% if severity != 'minor' %}btn-secondary{% endif %}">Menores</a>
+  <a href="{{ url_for('postflop', severity='ok', stake=current_stake, session=current_session_id) }}" class="btn {% if severity != 'ok' %}btn-secondary{% endif %}">Correctos</a>
+</div>
+
+{% if line_counts %}
+<div style="margin-bottom: 20px; padding: 12px 16px; background: rgba(0,0,0,0.3); border-radius: 6px;">
+  <div style="font-size: 11px; color: #8a9788; letter-spacing: 1.5px; margin-bottom: 8px; font-family: monospace;">FILTRAR POR LÍNEA</div>
+  <a href="?severity={{ severity }}" class="tag" style="cursor: pointer; {% if not current_line %}background: rgba(212, 160, 23, 0.3);{% endif %}">Todas</a>
+  {% for lc in line_counts %}
+    <a href="?severity={{ severity }}&line={{ lc.line_type }}" class="tag" style="cursor: pointer; {% if current_line == lc.line_type %}background: rgba(212, 160, 23, 0.3);{% endif %}">
+      {{ line_label(lc.line_type) }} ({{ lc.n }})
+    </a>
+  {% endfor %}
+</div>
+{% endif %}
+
+{% if not mistakes %}
+  <div class="empty-state">No hay decisiones con estos filtros.</div>
+{% endif %}
+
+{% for m in mistakes %}
+<div class="severity-card {{ m.severity }}">
+  <div style="display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap;">
+    <div style="flex: 1; min-width: 300px;">
+      <div style="font-size: 11px; color: #8a9788; letter-spacing: 1.5px; margin-bottom: 6px; font-family: monospace;">
+        {{ m.street|upper }} ·
+        <span class="action-tag action-{{ m.actual_action }}">{{ m.actual_action }}</span>
+        · <span style="color: #d4a017;">{{ m.hero_hand_label }}</span>
+        ({{ m.hero_cards }}) desde {{ m.hero_position }}
+        {% if m.line_type %}· <span style="color: #a8b5a3;">{{ line_label(m.line_type) }}</span>{% endif %}
+      </div>
+      <div style="font-size: 13px; color: #a8b5a3; margin-bottom: 8px;">
+        Board: <span style="color: #f4ecd5; font-family: monospace;">{{ m.flop }}</span>
+        {% if m.turn %}<span style="color: #f4ecd5; font-family: monospace;"> {{ m.turn }}</span>{% endif %}
+        {% if m.river %}<span style="color: #f4ecd5; font-family: monospace;"> {{ m.river }}</span>{% endif %}
+        · {{ m.board_category }} · tier: <b>{{ m.hand_tier }}</b>
+        {% if m.equity is not none %} · equity: <b>{{ "%.0f"|format(m.equity * 100) }}%</b>{% endif %}
+      </div>
+      <div style="font-size: 13px; color: #e8e3d3;">{{ m.concept_evaluation }}</div>
+      {% if m.suggestion %}
+        <div class="suggestion">{{ m.suggestion }}</div>
+      {% endif %}
+    </div>
+    <div style="text-align: right; min-width: 100px;">
+      <div class="{% if m.hero_net > 0 %}pos{% elif m.hero_net < 0 %}neg{% endif %}" style="font-size: 18px; font-weight: bold;">
+        ${{ "%.2f"|format(m.hero_net) }}
+      </div>
+      <a href="{{ url_for('hand_detail', hand_id=m.hand_id) }}" style="color: #d4a017; font-size: 12px; text-decoration: none;">ver mano →</a>
+    </div>
+  </div>
+</div>
+{% endfor %}
+
+{% endblock %}

@@ -1,0 +1,298 @@
+{% extends 'base.html' %}
+{% block content %}
+
+<style>
+  .filter-bar {
+    display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+    margin-bottom: 12px; padding: 12px 16px;
+    background: rgba(0,0,0,0.3); border-radius: 6px;
+    border: 1px solid rgba(212, 160, 23, 0.15);
+  }
+  .filter-label {
+    font-size: 11px; color: #8a9788; font-family: monospace;
+    letter-spacing: 1.5px; text-transform: uppercase;
+  }
+  .stake-pill {
+    padding: 6px 14px; border-radius: 999px;
+    font-size: 12px; font-family: monospace; font-weight: bold;
+    text-decoration: none; letter-spacing: 1px;
+    background: rgba(232, 227, 211, 0.05);
+    color: #a8b5a3;
+    border: 1px solid rgba(232, 227, 211, 0.1);
+    transition: all 0.15s;
+  }
+  .stake-pill:hover { color: #d4a017; border-color: rgba(212, 160, 23, 0.4); }
+  .stake-pill.active { background: #d4a017; color: #0a1810; border-color: #d4a017; }
+  .session-select {
+    background: rgba(0,0,0,0.4);
+    color: #e8e3d3;
+    border: 1px solid rgba(232, 227, 211, 0.15);
+    border-radius: 4px;
+    padding: 6px 10px;
+    font-family: monospace;
+    font-size: 12px;
+    cursor: pointer;
+    min-width: 260px;
+  }
+  .session-select:hover { border-color: rgba(212, 160, 23, 0.4); }
+  .session-info {
+    margin-bottom: 18px; padding: 12px 16px;
+    background: rgba(212, 160, 23, 0.08);
+    border-left: 3px solid #d4a017;
+    border-radius: 4px;
+    font-size: 13px; color: #d4d0a8;
+  }
+  .session-info b { color: #f4ecd5; }
+</style>
+
+{% if global_stakes and global_stakes|length > 1 %}
+<div class="filter-bar">
+  <span class="filter-label">Nivel{% if current_session %} (en sesión){% endif %}:</span>
+  {# Conteos: si hay sesión, sumamos los de la sesión, si no, los globales #}
+  {% set total_session = available_stakes | sum(attribute='n') if current_session else None %}
+  {% set total_global = global_stakes | sum(attribute='n') %}
+  <a href="{{ url_for('index', session=current_session_id) }}" class="stake-pill {% if current_stake is none %}active{% endif %}">
+    Todos ({% if current_session %}{{ total_session }}{% else %}{{ total_global }}{% endif %})
+  </a>
+  {% for s in global_stakes %}
+    {# Buscar cuántas manos hay de este stake en la sesión actual (si aplica) #}
+    {% set session_n = namespace(value=0) %}
+    {% if current_session %}
+      {% for ss in available_stakes %}
+        {% if (ss.bb - s.bb)|abs < 0.0001 %}{% set session_n.value = ss.n %}{% endif %}
+      {% endfor %}
+    {% endif %}
+    <a href="{{ url_for('index', stake=s.bb, session=current_session_id) }}"
+       class="stake-pill {% if current_stake is not none and (current_stake - s.bb)|abs < 0.0001 %}active{% endif %}"
+       {% if current_session and session_n.value == 0 %}style="opacity: 0.4;" title="No hay manos de {{ s.label }} en esta sesión"{% endif %}>
+      {{ s.label }} ({% if current_session %}{{ session_n.value }}{% else %}{{ s.n }}{% endif %})
+    </a>
+  {% endfor %}
+</div>
+{% endif %}
+
+{% if all_sessions and all_sessions|length > 0 %}
+<div class="filter-bar">
+  <span class="filter-label">Sesión:</span>
+  <select class="session-select" onchange="if(this.value){window.location='?{% if current_stake is not none %}stake={{ current_stake }}&{% endif %}session='+this.value}else{window.location='?{% if current_stake is not none %}stake={{ current_stake }}{% endif %}'}">
+    <option value="">Todas las sesiones ({{ all_sessions|length }})</option>
+    {% for s in all_sessions %}
+      <option value="{{ s.session_id }}" {% if current_session_id == s.session_id %}selected{% endif %}>
+        {{ s.label }} · {{ s.hands }} manos · {% if s.net_usd >= 0 %}+{% endif %}${{ "%.2f"|format(s.net_usd) }} · {{ "%+.1f"|format(s.bb_per_100) }} bb/100
+      </option>
+    {% endfor %}
+  </select>
+  {% if current_session_id %}
+    <a href="{{ url_for('index', stake=current_stake) if current_stake is not none else url_for('index') }}"
+       class="stake-pill">Limpiar sesión</a>
+  {% endif %}
+</div>
+{% endif %}
+
+{% if current_session %}
+<div class="session-info">
+  Viendo sesión <b>{{ current_session.label }}</b> ·
+  Duración: <b>{{ current_session.duration_min }} min</b> ·
+  {{ current_session.hands }} manos ·
+  <a href="{{ url_for('hands_list', session=current_session.session_id, stake=current_stake) }}" style="color: #d4a017;">ver manos de esta sesión →</a>
+</div>
+{% endif %}
+
+<h2>Overview{% if current_stake is not none %} · NL{{ (current_stake * 100) | int }}{% endif %}{% if current_session %} · {{ current_session.label }}{% endif %}</h2>
+
+<div style="display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 20px;">
+  <a href="{{ url_for('graph', stake=current_stake, session=current_session_id) }}" class="btn btn-secondary" style="font-size: 11px;">📈 Ver gráfico</a>
+  <a href="{{ url_for('insights') }}" class="btn btn-secondary" style="font-size: 11px;">🔍 Insights detallados</a>
+</div>
+
+<div class="grid-4">
+  <div class="stat">
+    <div class="label">Manos totales</div>
+    <div class="value">{{ stats.total_hands }}</div>
+    <div class="sub">acumuladas en DB</div>
+  </div>
+  <div class="stat">
+    <div class="label">Net</div>
+    <div class="value {% if stats.total_net >= 0 %}pos{% else %}neg{% endif %}">
+      ${{ "%.2f"|format(stats.total_net) }}
+    </div>
+    <div class="sub">
+      Después de rake
+      {% if ev and ev.allin_hands > 0 %}
+        · EV: <span class="{% if (stats.total_net + ev.ev_variance_usd) >= 0 %}pos{% else %}neg{% endif %}" style="font-size: 11px;">${{ "%+.2f"|format(stats.total_net + ev.ev_variance_usd) }}</span>
+      {% endif %}
+    </div>
+  </div>
+  <div class="stat">
+    <div class="label">bb/100</div>
+    <div class="value {% if stats.bb_per_100 >= 0 %}pos{% else %}neg{% endif %}">
+      {{ "%.1f"|format(stats.bb_per_100) }}
+    </div>
+    <div class="sub">
+      Winrate
+      {% if ev and ev.allin_hands > 0 %}
+        · EV: <span class="{% if ev.bb_per_100_ev >= 0 %}pos{% else %}neg{% endif %}" style="font-size: 11px;">{{ "%+.1f"|format(ev.bb_per_100_ev) }}</span>
+      {% endif %}
+    </div>
+  </div>
+  <div class="stat">
+    <div class="label">Match preflop</div>
+    <div class="value">{{ "%.1f"|format(gto.pct) }}%</div>
+    <div class="sub">{{ gto.matches }}/{{ gto.total }}</div>
+  </div>
+</div>
+
+{% if ev and ev.allin_hands > 0 %}
+<div class="card" style="margin-top: 12px; padding: 10px 14px; font-size: 12px; color: #a8b5a3; border-left: 3px solid {% if ev.ev_variance_bb > 0 %}#c0392b{% else %}#27ae60{% endif %};">
+  <b style="color: #d4a017;">All-In EV Variance:</b>
+  {{ ev.allin_hands }} all-in{% if ev.allin_hands != 1 %}s{% endif %} con showdown.
+  Variance:
+  <span style="color: {% if ev.ev_variance_bb > 0 %}#c0392b{% else %}#27ae60{% endif %}; font-weight: bold;">
+    {{ "%+.1f"|format(ev.ev_variance_bb) }} BB ({{ "%+.2f"|format(ev.ev_variance_usd) }}$)
+  </span>
+  {% if ev.ev_variance_bb > 0 %}
+    — corriste por <b>debajo</b> del EV (mala suerte en all-ins)
+  {% elif ev.ev_variance_bb < 0 %}
+    — corriste por <b>encima</b> del EV (buena suerte en all-ins)
+  {% else %}
+    — corriste exactamente al EV
+  {% endif %}
+</div>
+{% endif %}
+
+<div style="margin-top: 32px;"></div>
+<h2>Stats preflop</h2>
+<div class="grid-3">
+  <div class="stat">
+    <div class="label">VPIP</div>
+    <div class="value">{{ "%.1f"|format(stats.vpip) }}%</div>
+  </div>
+  <div class="stat">
+    <div class="label">PFR</div>
+    <div class="value">{{ "%.1f"|format(stats.pfr) }}%</div>
+  </div>
+  <div class="stat">
+    <div class="label">3-bet</div>
+    <div class="value">{{ "%.1f"|format(stats.threebet) }}%</div>
+    <div class="sub">{{ stats.threebet_count or 0 }}/{{ stats.threebet_opps or 0 }} oportunidades</div>
+  </div>
+</div>
+
+<div style="margin-top: 32px;"></div>
+<h2>Postflop</h2>
+<div class="grid-4">
+  <div class="stat">
+    <div class="label">CBet</div>
+    <div class="value">{{ "%.1f"|format(post.cbet_pct) }}%</div>
+    <div class="sub">{{ post.cbet_opps }} opps</div>
+  </div>
+  <div class="stat">
+    <div class="label">Fold to CBet</div>
+    <div class="value">{{ "%.1f"|format(post.fold_to_cbet_pct) }}%</div>
+    <div class="sub">{{ post.fold_to_cbet_opps }} opps</div>
+  </div>
+  <div class="stat">
+    <div class="label">Errores graves</div>
+    <div class="value severity-major">{{ post.by_severity.get('major', 0) }}</div>
+    <div class="sub">Conceptos no aplicados</div>
+  </div>
+  <div class="stat">
+    <div class="label">Acciones OK</div>
+    <div class="value severity-ok">{{ post.by_severity.get('ok', 0) }}</div>
+    <div class="sub">Coherente con principios</div>
+  </div>
+</div>
+
+<div style="margin-top: 32px;"></div>
+<h2>Leaks detectados</h2>
+<div class="card">
+{% if leaks %}
+  {% for l in leaks %}
+    <div class="leak {{ l.severity }}">
+      <div class="title">{{ l.leak }}</div>
+      <div class="desc">{{ l.desc }}</div>
+      <div class="sample">Muestra: {{ l.sample }} {% if l.sample < 100 %}(poca muestra, tomar con pinzas){% endif %}</div>
+    </div>
+  {% endfor %}
+{% else %}
+  <div class="empty-state">No se detectaron leaks evidentes. Cargá más manos para análisis más profundo.</div>
+{% endif %}
+</div>
+
+<div class="grid-2" style="margin-top: 32px;">
+  <div>
+    <h2>Mejores manos{% if current_session %} de la sesión{% endif %}</h2>
+    <div class="card" style="padding: 0;">
+      <table>
+        <tr><th>Mano</th><th>Jugadas</th><th>Net</th><th></th></tr>
+        {% for hand, data in pnl.best_hands %}
+        <tr style="cursor: pointer;" onclick="window.location='{{ url_for('hands_by_label', label=hand, session=current_session_id, stake=current_stake) }}'">
+          <td class="hand-name">{{ hand }}</td>
+          <td>{{ data.count }}</td>
+          <td class="pos">+${{ "%.2f"|format(data.net) }}</td>
+          <td><a href="{{ url_for('hands_by_label', label=hand, session=current_session_id, stake=current_stake) }}" style="color: #d4a017; font-size: 11px; text-decoration: none;">ver →</a></td>
+        </tr>
+        {% endfor %}
+      </table>
+    </div>
+  </div>
+
+  <div>
+    <h2>Peores manos{% if current_session %} de la sesión{% endif %}</h2>
+    <div class="card" style="padding: 0;">
+      <table>
+        <tr><th>Mano</th><th>Jugadas</th><th>Net</th><th></th></tr>
+        {% for hand, data in pnl.worst_hands %}
+        <tr style="cursor: pointer;" onclick="window.location='{{ url_for('hands_by_label', label=hand, session=current_session_id, stake=current_stake) }}'">
+          <td class="hand-name">{{ hand }}</td>
+          <td>{{ data.count }}</td>
+          <td class="neg">${{ "%.2f"|format(data.net) }}</td>
+          <td><a href="{{ url_for('hands_by_label', label=hand, session=current_session_id, stake=current_stake) }}" style="color: #d4a017; font-size: 11px; text-decoration: none;">ver →</a></td>
+        </tr>
+        {% endfor %}
+      </table>
+    </div>
+  </div>
+</div>
+
+<div style="margin-top: 32px;"></div>
+<h2>P&L por posición</h2>
+<div class="card" style="padding: 0;">
+  <table>
+    <tr><th>Posición</th><th>Manos</th><th>Net</th><th>bb/100</th></tr>
+    {% for pos, data in pnl.by_position.items() %}
+    <tr>
+      <td><b>{{ pos }}</b></td>
+      <td>{{ data.count }}</td>
+      <td class="{% if data.net >= 0 %}pos{% else %}neg{% endif %}">
+        ${{ "%.2f"|format(data.net) }}
+      </td>
+      <td>
+        {% set bb_per_100 = (data.net / stats.bb / data.count * 100) if data.count > 0 and stats.bb > 0 else 0 %}
+        {{ "%.1f"|format(bb_per_100) }}
+      </td>
+    </tr>
+    {% endfor %}
+  </table>
+</div>
+
+{% if post.top_issue_tags %}
+<div style="margin-top: 32px;"></div>
+<h2>Patrones de error detectados</h2>
+<div class="card">
+  <p style="color: #a8b5a3; margin-bottom: 16px;">
+    Tags conceptuales que aparecen más en tus errores. Estos son tus leaks personales:
+  </p>
+  {% for tag, count in post.top_issue_tags[:8] %}
+    <div style="margin-bottom: 10px;">
+      <span class="tag">{{ tag }}</span>
+      <span style="color: #8a9788; font-size: 13px; margin-left: 10px;">{{ count }} veces</span>
+    </div>
+  {% endfor %}
+  <p style="margin-top: 18px;">
+    <a href="{{ url_for('postflop', session=current_session_id, stake=current_stake) }}" class="btn btn-secondary">Ver errores postflop detallados →</a>
+  </p>
+</div>
+{% endif %}
+
+{% endblock %}

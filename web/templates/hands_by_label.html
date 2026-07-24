@@ -1,0 +1,145 @@
+{% extends 'base.html' %}
+{% import 'macros/cards.html' as cards %}
+{% block content %}
+
+<style>
+  .session-banner {
+    margin-bottom: 16px; padding: 10px 14px;
+    background: rgba(212, 160, 23, 0.08);
+    border-left: 3px solid #d4a017;
+    border-radius: 4px;
+    font-size: 13px; color: #d4d0a8;
+    display: flex; align-items: center; justify-content: space-between; gap: 14px;
+    flex-wrap: wrap;
+  }
+  .session-banner b { color: #f4ecd5; }
+  .clear-btn {
+    padding: 5px 12px; border-radius: 999px;
+    font-size: 11px; font-family: monospace; font-weight: bold;
+    text-decoration: none; letter-spacing: 1px;
+    background: rgba(232, 227, 211, 0.05);
+    color: #a8b5a3;
+    border: 1px solid rgba(232, 227, 211, 0.1);
+  }
+  .clear-btn:hover { color: #d4a017; }
+</style>
+
+<a href="{{ url_for('index', session=current_session_id, stake=current_stake) }}" style="color: #a8b5a3; text-decoration: none; font-size: 13px;">← Volver al dashboard</a>
+
+{% if current_session or current_stake is not none %}
+<div class="session-banner" style="margin-top: 12px;">
+  <div>
+    Filtrando por:
+    {% if current_session %}<b>{{ current_session.label }}</b>{% endif %}
+    {% if current_session and current_stake is not none %} · {% endif %}
+    {% if current_stake is not none %}<b>NL{{ (current_stake * 100) | int }}</b>{% endif %}
+    {% if stats.n %} · {{ stats.n }} mano{% if stats.n != 1 %}s{% endif %} de {{ label }}{% endif %}
+  </div>
+  <a href="{{ url_for('hands_by_label', label=label) }}" class="clear-btn">✕ Ver todas las {{ label }} sin filtros</a>
+</div>
+{% endif %}
+
+<h2 style="margin-top: 16px;">
+  <span style="color: #d4a017; font-family: monospace;">{{ label }}</span>
+  <span style="color: #a8b5a3; font-size: 16px; font-weight: normal;">
+    {% if current_session %} — en sesión {{ current_session.label }}
+    {% elif current_stake is not none %} — en NL{{ (current_stake * 100) | int }}
+    {% else %} — todas las veces que jugaste esta mano{% endif %}
+  </span>
+</h2>
+
+<div class="grid-4" style="margin-top: 20px;">
+  <div class="stat">
+    <div class="label">Jugadas</div>
+    <div class="value">{{ stats.n }}</div>
+  </div>
+  <div class="stat">
+    <div class="label">Net total</div>
+    <div class="value {% if (stats.net or 0) >= 0 %}pos{% else %}neg{% endif %}">
+      ${{ "%.2f"|format(stats.net or 0) }}
+    </div>
+  </div>
+  <div class="stat">
+    <div class="label">Ganadas</div>
+    <div class="value pos">{{ stats.won or 0 }}</div>
+    <div class="sub">{% if stats.n %}{{ "%.0f"|format((stats.won or 0) / stats.n * 100) }}%{% endif %}</div>
+  </div>
+  <div class="stat">
+    <div class="label">Perdidas</div>
+    <div class="value neg">{{ stats.lost or 0 }}</div>
+    <div class="sub">{% if stats.n %}{{ "%.0f"|format((stats.lost or 0) / stats.n * 100) }}%{% endif %}</div>
+  </div>
+</div>
+
+{% if by_pos %}
+<h2 style="margin-top: 32px;">Por posición</h2>
+<div class="card" style="padding: 0;">
+  <table>
+    <tr><th>Posición</th><th>Veces</th><th>Net</th></tr>
+    {% for p in by_pos %}
+    <tr>
+      <td><b>{{ p.hero_position }}</b></td>
+      <td>{{ p.n }}</td>
+      <td class="{% if (p.net or 0) >= 0 %}pos{% else %}neg{% endif %}">
+        ${{ "%.2f"|format(p.net or 0) }}
+      </td>
+    </tr>
+    {% endfor %}
+  </table>
+</div>
+{% endif %}
+
+<h2 style="margin-top: 32px;">Manos individuales</h2>
+<p style="color: #a8b5a3; margin-bottom: 16px; font-size: 13px;">
+  Ordenadas de peor a mejor. Click en cualquiera para ver el detalle completo, o usá las
+  cartas + board para meterlas en un solver como WASM Postflop.
+</p>
+
+<div class="card" style="padding: 0;">
+  <table>
+    <tr>
+      <th>Fecha</th>
+      <th>Hole cards</th>
+      <th>Pos</th>
+      <th>Board</th>
+      <th>Pot</th>
+      <th>Net</th>
+      <th></th>
+    </tr>
+    {% for h in hands %}
+    <tr>
+      <td style="font-family: monospace; font-size: 12px;">{{ h.datetime[:16] if h.datetime else '' }}</td>
+      <td>{{ cards.hand(h.hero_cards, size='xs') }}</td>
+      <td>{{ h.hero_position }}</td>
+      <td>{{ cards.board(h.flop or '', turn_str=h.turn if h.turn else None, river_str=h.river if h.river else None, size='xs') }}</td>
+      <td style="font-family: monospace; font-size: 12px;">${{ "%.2f"|format(h.pot or 0) }}</td>
+      <td class="{% if (h.hero_net or 0) > 0 %}pos{% elif (h.hero_net or 0) < 0 %}neg{% endif %}" style="font-weight: bold;">
+        ${{ "%.2f"|format(h.hero_net or 0) }}
+      </td>
+      <td>
+        <a href="{{ url_for('hand_detail', hand_id=h.hand_id) }}" style="color: #d4a017; font-size: 12px; text-decoration: none;">ver →</a>
+      </td>
+    </tr>
+    {% endfor %}
+  </table>
+</div>
+
+<div class="card-emphasis card" style="margin-top: 24px;">
+  <h3 style="margin-top: 0;">💡 Tip para usar con solver</h3>
+  <p style="color: #a8b5a3; margin-top: 10px;">
+    Las manos arriba están ordenadas de <span style="color: #c0392b;">peores primero</span>.
+    Esas son las que <b>más vale la pena analizar en un solver</b> como WASM Postflop o PIO.
+  </p>
+  <p style="color: #a8b5a3; margin-top: 10px;">
+    Workflow recomendado:
+  </p>
+  <ol style="color: #a8b5a3; padding-left: 24px; margin-top: 8px;">
+    <li>Click en "ver" en una mano que perdiste mucho</li>
+    <li>Anotás: posición, acción preflop, board exacto, sizings</li>
+    <li>Vas al solver de tu preferencia</li>
+    <li>Reconstruís el spot y mirás qué dice el solver</li>
+    <li>Comparás con lo que vos hiciste para entender el leak</li>
+  </ol>
+</div>
+
+{% endblock %}

@@ -1,0 +1,110 @@
+{% extends 'base.html' %}
+{% import 'macros/cards.html' as cards %}
+{% block content %}
+
+<style>
+  .filter-bar {
+    display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+    margin-bottom: 12px; padding: 12px 16px;
+    background: rgba(0,0,0,0.3); border-radius: 6px;
+    border: 1px solid rgba(212, 160, 23, 0.15);
+  }
+  .filter-label {
+    font-size: 11px; color: #8a9788; font-family: monospace;
+    letter-spacing: 1.5px; text-transform: uppercase;
+  }
+  .stake-pill {
+    padding: 6px 14px; border-radius: 999px;
+    font-size: 12px; font-family: monospace; font-weight: bold;
+    text-decoration: none; letter-spacing: 1px;
+    background: rgba(232, 227, 211, 0.05);
+    color: #a8b5a3;
+    border: 1px solid rgba(232, 227, 211, 0.1);
+  }
+  .stake-pill:hover { color: #d4a017; border-color: rgba(212, 160, 23, 0.4); }
+  .stake-pill.active { background: #d4a017; color: #0a1810; border-color: #d4a017; }
+  .session-select {
+    background: rgba(0,0,0,0.4);
+    color: #e8e3d3;
+    border: 1px solid rgba(232, 227, 211, 0.15);
+    border-radius: 4px;
+    padding: 6px 10px;
+    font-family: monospace;
+    font-size: 12px;
+    cursor: pointer;
+    min-width: 260px;
+  }
+</style>
+
+{% if global_stakes and global_stakes|length > 1 %}
+<div class="filter-bar">
+  <span class="filter-label">Nivel{% if current_session %} (en sesión){% endif %}:</span>
+  <a href="{{ url_for('hands_list', session=current_session_id) }}" class="stake-pill {% if current_stake is none %}active{% endif %}">Todos</a>
+  {% for s in global_stakes %}
+    {% set session_n = namespace(value=0) %}
+    {% if current_session %}
+      {% for ss in available_stakes %}
+        {% if (ss.bb - s.bb)|abs < 0.0001 %}{% set session_n.value = ss.n %}{% endif %}
+      {% endfor %}
+    {% endif %}
+    <a href="{{ url_for('hands_list', stake=s.bb, session=current_session_id) }}"
+       class="stake-pill {% if current_stake is not none and (current_stake - s.bb)|abs < 0.0001 %}active{% endif %}"
+       {% if current_session and session_n.value == 0 %}style="opacity: 0.4;" title="No hay manos de {{ s.label }} en esta sesión"{% endif %}>
+      {{ s.label }}{% if current_session %} ({{ session_n.value }}){% endif %}
+    </a>
+  {% endfor %}
+</div>
+{% endif %}
+
+{% if all_sessions and all_sessions|length > 0 %}
+<div class="filter-bar">
+  <span class="filter-label">Sesión:</span>
+  <select class="session-select" onchange="if(this.value){window.location='?{% if current_stake is not none %}stake={{ current_stake }}&{% endif %}session='+this.value}else{window.location='?{% if current_stake is not none %}stake={{ current_stake }}{% endif %}'}">
+    <option value="">Todas las sesiones ({{ all_sessions|length }})</option>
+    {% for s in all_sessions %}
+      <option value="{{ s.session_id }}" {% if current_session_id == s.session_id %}selected{% endif %}>
+        {{ s.label }} · {{ s.hands }} manos · {% if s.net_usd >= 0 %}+{% endif %}${{ "%.2f"|format(s.net_usd) }}
+      </option>
+    {% endfor %}
+  </select>
+  {% if current_session_id %}
+    <a href="{{ url_for('hands_list', stake=current_stake) if current_stake is not none else url_for('hands_list') }}" class="stake-pill">✕ Limpiar sesión</a>
+  {% endif %}
+</div>
+{% endif %}
+
+<h2>
+  Manos ({{ total }})
+  {% if current_stake is not none %} · NL{{ (current_stake * 100) | int }}{% endif %}
+  {% if current_session %} · {{ current_session.label }}{% endif %}
+</h2>
+
+<div class="card" style="padding: 0;">
+  <table>
+    <tr>
+      <th>Fecha</th><th>Hole cards</th><th>Mano</th><th>Pos</th>
+      <th>Board</th><th>Net</th><th></th>
+    </tr>
+    {% for h in hands %}
+    <tr>
+      <td style="font-family: monospace; font-size: 12px;">{{ h.datetime[:16] if h.datetime else '' }}</td>
+      <td>{{ cards.hand(h.hero_cards, size='xs') }}</td>
+      <td class="hand-name">{{ h.hero_hand_label }}</td>
+      <td>{{ h.hero_position }}</td>
+      <td>{{ cards.board(h.flop, turn_str=h.turn if h.turn else None, river_str=h.river if h.river else None, size='xs') }}</td>
+      <td class="{% if h.hero_net > 0 %}pos{% elif h.hero_net < 0 %}neg{% endif %}">
+        ${{ "%.2f"|format(h.hero_net or 0) }}
+      </td>
+      <td><a href="{{ url_for('hand_detail', hand_id=h.hand_id) }}" style="color: #d4a017;">ver</a></td>
+    </tr>
+    {% endfor %}
+  </table>
+</div>
+
+<div class="pagination">
+  {% set qs %}{% if current_stake is not none %}&stake={{ current_stake }}{% endif %}{% if current_session_id %}&session={{ current_session_id }}{% endif %}{% endset %}
+  {% if page > 1 %}<a href="?page={{ page - 1 }}{{ qs }}">← anterior</a>{% endif %}
+  <span class="current">{{ page }} / {{ total_pages }}</span>
+  {% if page < total_pages %}<a href="?page={{ page + 1 }}{{ qs }}">siguiente →</a>{% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,126 @@
+{# 
+  Card components reutilizables.
+  Importar al inicio de cada template con: {% import 'macros/cards.html' as cards %}
+  
+  Uso:
+    {{ cards.card('Ah') }}                  # carta sola
+    {{ cards.hand('Ah Ks') }}               # par de hole cards
+    {{ cards.board('Ah Ks 7c 2d Tc') }}     # board completo
+    {{ cards.card('Ah', size='lg') }}       # tamaño grande
+#}
+
+{% macro card(card_str, size='md') -%}
+  {%- if card_str and card_str|length >= 2 -%}
+    {%- set rank = card_str[0] -%}
+    {%- set suit = card_str[1]|lower -%}
+    {%- set is_red = suit in ['h', 'd'] -%}
+    {%- set suit_symbol = {'h': '♥', 'd': '♦', 's': '♠', 'c': '♣'}.get(suit, '?') -%}
+    {%- set sizes = {
+      'xs': {'w': 22, 'h': 30, 'rank_fs': 10, 'suit_fs': 12, 'corner_fs': 8},
+      'sm': {'w': 32, 'h': 44, 'rank_fs': 14, 'suit_fs': 16, 'corner_fs': 10},
+      'md': {'w': 42, 'h': 58, 'rank_fs': 18, 'suit_fs': 22, 'corner_fs': 11},
+      'lg': {'w': 58, 'h': 80, 'rank_fs': 26, 'suit_fs': 30, 'corner_fs': 14},
+      'xl': {'w': 80, 'h': 110, 'rank_fs': 36, 'suit_fs': 44, 'corner_fs': 18}
+    } -%}
+    {%- set s = sizes.get(size, sizes['md']) -%}
+    {%- set color = '#d83a3a' if is_red else '#1a1a1a' -%}
+    <span class="poker-card" style="
+      display: inline-block;
+      width: {{ s.w }}px;
+      height: {{ s.h }}px;
+      background: linear-gradient(135deg, #fefefe 0%, #f4f0e0 100%);
+      border: 1.5px solid #2a2a2a;
+      border-radius: 5px;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.4), inset 0 0 0 1px rgba(255,255,255,0.5);
+      position: relative;
+      vertical-align: middle;
+      font-family: 'Georgia', serif;
+      color: {{ color }};
+      margin-right: 3px;
+      flex-shrink: 0;
+    ">
+      <span style="position: absolute; top: 3px; left: 4px; font-size: {{ s.corner_fs }}px; font-weight: bold; line-height: 1;">
+        {{ rank }}<br><span style="font-size: {{ s.corner_fs }}px;">{{ suit_symbol }}</span>
+      </span>
+      <span style="position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); font-size: {{ s.suit_fs }}px; line-height: 1;">
+        {{ suit_symbol }}
+      </span>
+      <span style="position: absolute; bottom: 3px; right: 4px; font-size: {{ s.corner_fs }}px; font-weight: bold; line-height: 1; transform: rotate(180deg);">
+        {{ rank }}<br><span style="font-size: {{ s.corner_fs }}px;">{{ suit_symbol }}</span>
+      </span>
+    </span>
+  {%- endif -%}
+{%- endmacro %}
+
+
+{# Card back (placeholder for unknown cards) #}
+{% macro card_back(size='md') -%}
+  {%- set sizes = {
+    'xs': {'w': 22, 'h': 30},
+    'sm': {'w': 32, 'h': 44},
+    'md': {'w': 42, 'h': 58},
+    'lg': {'w': 58, 'h': 80},
+    'xl': {'w': 80, 'h': 110}
+  } -%}
+  {%- set s = sizes.get(size, sizes['md']) -%}
+  <span class="poker-card-back" style="
+    display: inline-block;
+    width: {{ s.w }}px;
+    height: {{ s.h }}px;
+    background: repeating-linear-gradient(45deg, #1a3a5c 0px, #1a3a5c 4px, #234868 4px, #234868 8px);
+    border: 1.5px solid #2a2a2a;
+    border-radius: 5px;
+    box-shadow: 0 2px 6px rgba(0,0,0,0.4), inset 0 0 0 2px rgba(255,255,255,0.1);
+    vertical-align: middle;
+    margin-right: 3px;
+    flex-shrink: 0;
+  "></span>
+{%- endmacro %}
+
+
+{# Hole cards (pair of cards) #}
+{% macro hand(cards_str, size='md') -%}
+  {%- if cards_str -%}
+    <span class="poker-hand" style="display: inline-flex; gap: 2px; vertical-align: middle;">
+      {%- for c in cards_str.split() -%}
+        {{ card(c, size=size) }}
+      {%- endfor -%}
+    </span>
+  {%- endif -%}
+{%- endmacro %}
+
+
+{# Board (with separators after flop, turn) #}
+{% macro board(flop_str, turn_str=None, river_str=None, size='md') -%}
+  <span class="poker-board" style="display: inline-flex; gap: 3px; align-items: center; vertical-align: middle;">
+    {%- if flop_str -%}
+      {%- for c in flop_str.split() -%}
+        {{ card(c, size=size) }}
+      {%- endfor -%}
+    {%- endif -%}
+    {%- if turn_str -%}
+      <span style="color: #5a6858; font-size: 14px; margin: 0 4px;">·</span>
+      {{ card(turn_str, size=size) }}
+    {%- endif -%}
+    {%- if river_str -%}
+      <span style="color: #5a6858; font-size: 14px; margin: 0 4px;">·</span>
+      {{ card(river_str, size=size) }}
+    {%- endif -%}
+  </span>
+{%- endmacro %}
+
+
+{# Board ALL cards in a single string (auto-split: first 3 = flop, next = turn, next = river) #}
+{% macro board_str(board_string, size='md') -%}
+  {%- if board_string -%}
+    {%- set parts = board_string.split() -%}
+    <span class="poker-board" style="display: inline-flex; gap: 3px; align-items: center; vertical-align: middle;">
+      {%- for c in parts -%}
+        {%- if loop.index == 4 or loop.index == 5 -%}
+          <span style="color: #5a6858; font-size: 14px; margin: 0 4px;">·</span>
+        {%- endif -%}
+        {{ card(c, size=size) }}
+      {%- endfor -%}
+    </span>
+  {%- endif -%}
+{%- endmacro %}

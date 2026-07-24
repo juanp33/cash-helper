@@ -1,0 +1,150 @@
+{% extends 'base.html' %}
+{% block content %}
+<div class="upload-zone">
+  <h2 style="border:none; margin-bottom: 8px;">Cargar Hand Histories</h2>
+  <p style="color: #a8b5a3; margin-bottom: 20px;">
+    Aceptamos archivos <code style="color: #d4a017;">.txt</code> o <code style="color: #d4a017;">.zip</code> de GGPoker.
+    Si subís un ZIP, vamos a extraer y procesar todos los <code>.txt</code> de adentro.
+  </p>
+  <form id="upload-form" method="POST" action="{{ url_for('upload') }}" enctype="multipart/form-data">
+    <input type="hidden" name="job_id" id="job-id">
+    <input type="file" name="files" multiple accept=".txt,.zip">
+    <button type="submit" class="btn" id="upload-submit">Procesar y analizar</button>
+  </form>
+  <form method="POST" action="{{ url_for('recalculate') }}" style="margin-top: 10px;">
+    <button type="submit" class="btn btn-secondary">Recalcular análisis</button>
+  </form>
+  {% if request.args.get('recalc') %}
+  <div class="card" style="margin-top: 12px; font-size: 12px; color: #a8b5a3;">
+    Recalculo completado:
+    reparadas <b style="color:#f2f0d8;">{{ request.args.get('repaired', '0') }}</b>,
+    all-in EV <b style="color:#f2f0d8;">{{ request.args.get('allin', '0') }}</b>,
+    FE <b style="color:#f2f0d8;">{{ request.args.get('fe', '0') }}</b>,
+    call-EV <b style="color:#f2f0d8;">{{ request.args.get('call', '0') }}</b>.
+  </div>
+  {% endif %}
+
+  <div id="upload-progress" style="display:none; margin-top: 22px;">
+    <div style="display:flex; justify-content:space-between; gap:16px; margin-bottom:8px; color:#d4a017; font-size:13px;">
+      <span id="progress-status">Preparando subida...</span>
+      <span id="progress-percent">0%</span>
+    </div>
+    <div style="height:12px; background:#14251a; border:1px solid #263b2b; border-radius:6px; overflow:hidden;">
+      <div id="progress-bar" style="height:100%; width:0%; background:#d4a017; transition:width .25s ease;"></div>
+    </div>
+    <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(140px,1fr)); gap:10px; margin-top:14px; color:#a8b5a3; font-size:13px;">
+      <div>Manos: <b id="hands-count" style="color:#f2f0d8;">0 / 0</b></div>
+      <div>Archivos: <b id="files-count" style="color:#f2f0d8;">0 / 0</b></div>
+      <div>Preflop: <b id="preflop-count" style="color:#f2f0d8;">0</b></div>
+      <div>Postflop: <b id="postflop-count" style="color:#f2f0d8;">0</b></div>
+    </div>
+    <div id="current-file" style="margin-top:10px; color:#5a6858; font-size:12px;"></div>
+    <div id="upload-errors" style="margin-top:10px; color:#ff8a7a; font-size:12px;"></div>
+  </div>
+  <p style="color: #5a6858; font-size: 12px; margin-top: 28px;">
+    Todo permanece local en tu PC. Las manos se acumulan entre cargas (no se duplican).
+  </p>
+</div>
+
+<div style="margin-top: 32px;">
+  <h2>Workflow recomendado</h2>
+  <div class="card">
+    <ol style="padding-left: 24px; color: #a8b5a3;">
+      <li>Jugás sesión en GGPoker</li>
+      <li>Cerrás el cliente</li>
+      <li>Abrís PokerCraft → Hold'em → Seleccionás sesiones → Download</li>
+      <li>Cargás <b>el ZIP completo</b> acá (no hace falta descomprimir)</li>
+      <li>Revisás los insights, errores postflop y leaks</li>
+      <li>Aprendés del análisis, volvés a jugar</li>
+    </ol>
+    <p style="margin-top: 16px; color: #d4a017; font-size: 13px;">
+      ⓘ Cuantas más manos cargues, más precisos los patrones detectados. Las manos duplicadas se ignoran automáticamente.
+    </p>
+  </div>
+</div>
+
+<form method="POST" action="{{ url_for('clear') }}" style="margin-top: 32px;">
+  <button type="submit" class="btn btn-danger" onclick="return confirm('Borrar TODA la DB y archivos?')">
+    Reset completo
+  </button>
+</form>
+<script>
+(() => {
+  const form = document.getElementById('upload-form');
+  const fileInput = form.querySelector('input[type="file"]');
+  const jobInput = document.getElementById('job-id');
+  const submit = document.getElementById('upload-submit');
+  const panel = document.getElementById('upload-progress');
+  const bar = document.getElementById('progress-bar');
+  const status = document.getElementById('progress-status');
+  const percent = document.getElementById('progress-percent');
+  const hands = document.getElementById('hands-count');
+  const files = document.getElementById('files-count');
+  const preflop = document.getElementById('preflop-count');
+  const postflop = document.getElementById('postflop-count');
+  const currentFile = document.getElementById('current-file');
+  const errors = document.getElementById('upload-errors');
+
+  function makeJobId() {
+    if (window.crypto && window.crypto.randomUUID) return window.crypto.randomUUID();
+    return String(Date.now()) + '-' + Math.random().toString(16).slice(2);
+  }
+
+  function renderProgress(data) {
+    const done = Number(data.hands_done || 0);
+    const total = Number(data.hands_total || 0);
+    const pct = total > 0 ? Math.min(100, Math.round(done / total * 100)) : 0;
+    bar.style.width = pct + '%';
+    percent.textContent = pct + '%';
+    hands.textContent = done + ' / ' + total;
+    files.textContent = (data.files_done || 0) + ' / ' + (data.files_total || 0);
+    preflop.textContent = data.preflop_decisions || 0;
+    postflop.textContent = data.postflop_decisions || 0;
+    currentFile.textContent = data.current_file ? 'Procesando: ' + data.current_file : '';
+    errors.textContent = (data.errors && data.errors.length) ? data.errors.join(' | ') : '';
+    status.textContent = data.status === 'done'
+      ? 'Carga terminada. Abriendo dashboard...'
+      : 'Cargando y analizando manos...';
+  }
+
+  form.addEventListener('submit', async (event) => {
+    if (!fileInput.files.length) return;
+    event.preventDefault();
+
+    const jobId = makeJobId();
+    jobInput.value = jobId;
+    panel.style.display = 'block';
+    submit.disabled = true;
+    submit.textContent = 'Procesando...';
+
+    let polling = true;
+    const poll = async () => {
+      while (polling) {
+        try {
+          const response = await fetch('/upload/progress/' + encodeURIComponent(jobId), { cache: 'no-store' });
+          renderProgress(await response.json());
+        } catch (_) {}
+        await new Promise(resolve => setTimeout(resolve, 500));
+      }
+    };
+    poll();
+
+    try {
+      const response = await fetch(form.action, { method: 'POST', body: new FormData(form) });
+      polling = false;
+      try {
+        const finalProgress = await fetch('/upload/progress/' + encodeURIComponent(jobId), { cache: 'no-store' });
+        renderProgress(await finalProgress.json());
+      } catch (_) {}
+      window.location.href = response.url || '{{ url_for("index") }}';
+    } catch (err) {
+      polling = false;
+      submit.disabled = false;
+      submit.textContent = 'Procesar y analizar';
+      status.textContent = 'No se pudo completar la subida.';
+      errors.textContent = err.message || String(err);
+    }
+  });
+})();
+</script>
+{% endblock %}

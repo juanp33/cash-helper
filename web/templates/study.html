@@ -1,0 +1,190 @@
+{% extends 'base.html' %}
+{% import 'macros/cards.html' as cards %}
+{% block content %}
+
+<style>
+  .subnav {
+    display: flex; gap: 4px; margin-bottom: 20px;
+    border-bottom: 1px solid rgba(212, 160, 23, 0.2);
+  }
+  .subnav a {
+    padding: 10px 18px;
+    color: #8a9788; text-decoration: none;
+    font-size: 12px; font-family: monospace;
+    letter-spacing: 1.5px; text-transform: uppercase;
+    border-bottom: 2px solid transparent;
+  }
+  .subnav a:hover { color: #d4a017; }
+  .subnav a.active { color: #d4a017; border-bottom-color: #d4a017; }
+</style>
+
+<div class="subnav">
+  <a href="{{ url_for('postflop', session=nav_session, stake=nav_stake) }}">Postflop</a>
+  <a href="{{ url_for('mistakes', session=nav_session, stake=nav_stake) }}">Preflop</a>
+  <a href="{{ url_for('showdown_ev', session=nav_session, stake=nav_stake) }}">Calls (Showdown EV)</a>
+  <a href="{{ url_for('bluff_analyzer', session=nav_session, stake=nav_stake) }}">Bluffs River</a>
+  <a href="{{ url_for('study') }}" class="active">Estudio</a>
+</div>
+
+<h2>Manos para llevar al solver</h2>
+<p style="color: #a8b5a3; margin-bottom: 24px;">
+  Las manos que más vale la pena estudiar en WASM Postflop, Desktop Postflop, o cualquier otro solver.
+  Cada categoría detecta un tipo distinto de mano importante.
+</p>
+
+{# === CATEGORÍA 1: Pérdidas grandes === #}
+<h3 style="margin-top: 24px;">
+  <span style="color: #c0392b;">●</span> Pérdidas grandes (>$0.50)
+  <span style="font-size: 12px; color: #8a9788; font-weight: normal;">— Las que más plata te costaron</span>
+</h3>
+{% if cats.big_losses %}
+<div class="card" style="padding: 0;">
+  <table>
+    <tr>
+      <th>Fecha</th><th>Mano</th><th>Cartas</th><th>Pos</th><th>Board</th><th>Net</th><th>Acciones</th>
+    </tr>
+    {% for h in cats.big_losses[:10] %}
+    <tr>
+      <td style="font-family: monospace; font-size: 11px;">{{ h.datetime[:16] if h.datetime else '' }}</td>
+      <td><b style="color: #d4a017;">{{ h.hero_hand_label }}</b></td>
+      <td>{{ cards.hand(h.hero_cards, size='xs') }}</td>
+      <td>{{ h.hero_position }}</td>
+      <td>{{ cards.board(h.flop or '', turn_str=h.turn if h.turn else None, river_str=h.river if h.river else None, size='xs') }}</td>
+      <td class="neg" style="font-weight: bold;">${{ "%.2f"|format(h.hero_net or 0) }}</td>
+      <td>
+        <a href="{{ url_for('hand_detail', hand_id=h.hand_id) }}" style="color: #a8b5a3; font-size: 11px; text-decoration: none; margin-right: 6px;">ver mano</a>
+        <a href="{{ url_for('export_hand_route', hand_id=h.hand_id) }}" style="background: #d4a017; color: #1a2421; padding: 3px 10px; border-radius: 3px; font-size: 11px; font-weight: bold; text-decoration: none;">→ SOLVER</a>
+      </td>
+    </tr>
+    {% endfor %}
+  </table>
+</div>
+{% else %}
+<div class="empty-state">No hay pérdidas grandes detectadas. ¡Bien!</div>
+{% endif %}
+
+{# === CATEGORÍA 2: Multi-barrel === #}
+<h3 style="margin-top: 32px;">
+  <span style="color: #d4a017;">●</span> Líneas multi-barrel
+  <span style="font-size: 12px; color: #8a9788; font-weight: normal;">— Hero apostó 3+ veces postflop (líneas complejas)</span>
+</h3>
+{% if cats.multi_barrel %}
+<div class="card" style="padding: 0;">
+  <table>
+    <tr>
+      <th>Mano</th><th>Cartas</th><th>Pos</th><th>Board</th><th>Acciones agg</th><th>Net</th><th></th>
+    </tr>
+    {% for h in cats.multi_barrel[:10] %}
+    <tr>
+      <td><b style="color: #d4a017;">{{ h.hero_hand_label }}</b></td>
+      <td>{{ cards.hand(h.hero_cards, size='xs') }}</td>
+      <td>{{ h.hero_position }}</td>
+      <td>{{ cards.board(h.flop or '', turn_str=h.turn if h.turn else None, river_str=h.river if h.river else None, size='xs') }}</td>
+      <td>{{ h.aggressive_actions }}</td>
+      <td class="{% if h.hero_net > 0 %}pos{% else %}neg{% endif %}" style="font-weight: bold;">${{ "%.2f"|format(h.hero_net or 0) }}</td>
+      <td>
+        <a href="{{ url_for('hand_detail', hand_id=h.hand_id) }}" style="color: #a8b5a3; font-size: 11px; margin-right: 6px;">ver</a>
+        <a href="{{ url_for('export_hand_route', hand_id=h.hand_id) }}" style="background: #d4a017; color: #1a2421; padding: 3px 10px; border-radius: 3px; font-size: 11px; font-weight: bold; text-decoration: none;">→ SOLVER</a>
+      </td>
+    </tr>
+    {% endfor %}
+  </table>
+</div>
+{% else %}
+<div class="empty-state">No hay líneas con 3+ acciones agresivas.</div>
+{% endif %}
+
+{# === CATEGORÍA 3: Major leaks === #}
+<h3 style="margin-top: 32px;">
+  <span style="color: #c0392b;">●</span> Major leaks detectados
+  <span style="font-size: 12px; color: #8a9788; font-weight: normal;">— Decisiones marcadas como error grave por el analyzer</span>
+</h3>
+{% if cats.major_leaks %}
+<div class="card" style="padding: 0;">
+  <table>
+    <tr>
+      <th>Mano</th><th>Cartas</th><th>Pos</th><th>Board</th><th>Leaks</th><th>Net</th><th></th>
+    </tr>
+    {% for h in cats.major_leaks[:10] %}
+    <tr>
+      <td><b style="color: #d4a017;">{{ h.hero_hand_label }}</b></td>
+      <td>{{ cards.hand(h.hero_cards, size='xs') }}</td>
+      <td>{{ h.hero_position }}</td>
+      <td>{{ cards.board(h.flop or '', turn_str=h.turn if h.turn else None, river_str=h.river if h.river else None, size='xs') }}</td>
+      <td class="severity-major">{{ h.major_count }}</td>
+      <td class="{% if h.hero_net > 0 %}pos{% else %}neg{% endif %}" style="font-weight: bold;">${{ "%.2f"|format(h.hero_net or 0) }}</td>
+      <td>
+        <a href="{{ url_for('hand_detail', hand_id=h.hand_id) }}" style="color: #a8b5a3; font-size: 11px; margin-right: 6px;">ver</a>
+        <a href="{{ url_for('export_hand_route', hand_id=h.hand_id) }}" style="background: #d4a017; color: #1a2421; padding: 3px 10px; border-radius: 3px; font-size: 11px; font-weight: bold; text-decoration: none;">→ SOLVER</a>
+      </td>
+    </tr>
+    {% endfor %}
+  </table>
+</div>
+{% else %}
+<div class="empty-state">No hay errores graves detectados. ¡Bien!</div>
+{% endif %}
+
+{# === CATEGORÍA 4: Borderline === #}
+<h3 style="margin-top: 32px;">
+  <span style="color: #3498db;">●</span> Decisiones borderline (equity 35-55%)
+  <span style="font-size: 12px; color: #8a9788; font-weight: normal;">— Spots de "zona gris" donde aprendés más</span>
+</h3>
+{% if cats.borderline %}
+<div class="card" style="padding: 0;">
+  <table>
+    <tr>
+      <th>Mano</th><th>Cartas</th><th>Pos</th><th>Board</th><th>Eq prom</th><th>Net</th><th></th>
+    </tr>
+    {% for h in cats.borderline[:10] %}
+    <tr>
+      <td><b style="color: #d4a017;">{{ h.hero_hand_label }}</b></td>
+      <td>{{ cards.hand(h.hero_cards, size='xs') }}</td>
+      <td>{{ h.hero_position }}</td>
+      <td>{{ cards.board(h.flop or '', turn_str=h.turn if h.turn else None, river_str=h.river if h.river else None, size='xs') }}</td>
+      <td style="color: #3498db;">{{ "%.0f"|format((h.avg_borderline_eq or 0) * 100) }}%</td>
+      <td class="{% if h.hero_net > 0 %}pos{% else %}neg{% endif %}" style="font-weight: bold;">${{ "%.2f"|format(h.hero_net or 0) }}</td>
+      <td>
+        <a href="{{ url_for('hand_detail', hand_id=h.hand_id) }}" style="color: #a8b5a3; font-size: 11px; margin-right: 6px;">ver</a>
+        <a href="{{ url_for('export_hand_route', hand_id=h.hand_id) }}" style="background: #d4a017; color: #1a2421; padding: 3px 10px; border-radius: 3px; font-size: 11px; font-weight: bold; text-decoration: none;">→ SOLVER</a>
+      </td>
+    </tr>
+    {% endfor %}
+  </table>
+</div>
+{% else %}
+<div class="empty-state">No hay decisiones borderline detectadas en estas manos.</div>
+{% endif %}
+
+{# === CATEGORÍA 5: Pots grandes river === #}
+<h3 style="margin-top: 32px;">
+  <span style="color: #9b59b6;">●</span> Pots grandes al river
+  <span style="font-size: 12px; color: #8a9788; font-weight: normal;">— Spots complejos donde el solver ayuda mucho</span>
+</h3>
+{% if cats.multiway_rivers %}
+<div class="card" style="padding: 0;">
+  <table>
+    <tr>
+      <th>Mano</th><th>Cartas</th><th>Pos</th><th>Board</th><th>Pot</th><th>Net</th><th></th>
+    </tr>
+    {% for h in cats.multiway_rivers[:10] %}
+    <tr>
+      <td><b style="color: #d4a017;">{{ h.hero_hand_label }}</b></td>
+      <td>{{ cards.hand(h.hero_cards, size='xs') }}</td>
+      <td>{{ h.hero_position }}</td>
+      <td>{{ cards.board(h.flop or '', turn_str=h.turn if h.turn else None, river_str=h.river if h.river else None, size='xs') }}</td>
+      <td style="font-family: monospace;">${{ "%.2f"|format(h.pot or 0) }}</td>
+      <td class="{% if h.hero_net > 0 %}pos{% else %}neg{% endif %}" style="font-weight: bold;">${{ "%.2f"|format(h.hero_net or 0) }}</td>
+      <td>
+        <a href="{{ url_for('hand_detail', hand_id=h.hand_id) }}" style="color: #a8b5a3; font-size: 11px; margin-right: 6px;">ver</a>
+        <a href="{{ url_for('export_hand_route', hand_id=h.hand_id) }}" style="background: #d4a017; color: #1a2421; padding: 3px 10px; border-radius: 3px; font-size: 11px; font-weight: bold; text-decoration: none;">→ SOLVER</a>
+      </td>
+    </tr>
+    {% endfor %}
+  </table>
+</div>
+{% else %}
+<div class="empty-state">No hay pots grandes que llegaran al river.</div>
+{% endif %}
+
+{% endblock %}

@@ -1,0 +1,654 @@
+{% extends 'base.html' %}
+{% import 'macros/cards.html' as cards %}
+{% block content %}
+
+<a href="{{ url_for('hands_list') }}" style="color: #a8b5a3; text-decoration: none; font-size: 13px;">← Volver al listado</a>
+
+<div style="display: flex; justify-content: space-between; align-items: center; margin-top: 16px; flex-wrap: wrap; gap: 12px;">
+  <h2 style="margin: 0;">Mano #{{ hand.hand_id }}</h2>
+  <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+    <a href="{{ url_for('hand_download', hand_id=hand.hand_id) }}"
+       style="background: #27ae60; color: white; padding: 8px 16px; border-radius: 4px;
+              text-decoration: none; font-size: 12px; font-weight: bold; letter-spacing: 1px;">
+       ⬇ DESCARGAR .TXT
+    </a>
+    <a href="{{ url_for('hand_download_gtowizard', hand_id=hand.hand_id) }}"
+       title="Descarga el hand history en formato GGPoker original. Subílo en gtowizard.com/analyzer"
+       style="background: #6c5ce7; color: white; padding: 8px 16px; border-radius: 4px;
+              text-decoration: none; font-size: 12px; font-weight: bold; letter-spacing: 1px;">
+       🧙 GTO WIZARD
+    </a>
+    <a href="{{ url_for('export_hand_route', hand_id=hand.hand_id) }}"
+       style="background: #d4a017; color: #1a2421; padding: 8px 16px; border-radius: 4px;
+              text-decoration: none; font-size: 12px; font-weight: bold; letter-spacing: 1px;">
+       → SOLVER EXPORT
+    </a>
+  </div>
+</div>
+
+<div class="grid-2">
+  <div class="card">
+    <h3>Información general</h3>
+    <table style="margin-top: 8px;">
+      <tr><td style="color: #8a9788;">Fecha</td><td>{{ hand.datetime.strftime('%Y-%m-%d %H:%M') if hand.datetime else '' }}</td></tr>
+      <tr><td style="color: #8a9788;">Mesa</td><td>{{ hand.table }} ({{ hand.max_players }}-max)</td></tr>
+      <tr><td style="color: #8a9788;">Stakes</td><td>${{ hand.sb }}/${{ hand.bb }} <span style="color:#8a9788; font-size: 11px;">(NL{{ "%.0f"|format(hand.bb * 100) }})</span></td></tr>
+      <tr><td style="color: #8a9788;">Hero</td><td>{{ hand.hero }} ({{ hand.hero_position() }})</td></tr>
+      <tr>
+        <td style="color: #8a9788; vertical-align: middle;">Cartas</td>
+        <td>
+          {% if hand.hero_cards %}
+            {{ cards.hand(hand.hero_cards|join(' '), size='md') }}
+            <span style="color: #d4a017; font-weight: bold; margin-left: 8px;">({{ hand.hero_hand_label() }})</span>
+          {% endif %}
+        </td>
+      </tr>
+      <tr>
+        <td style="color: #8a9788;">Net</td>
+        <td class="{% if hand.hero_net > 0 %}pos{% elif hand.hero_net < 0 %}neg{% endif %}" style="font-weight: bold; font-size: 16px;">
+          ${{ "%.2f"|format(hand.hero_net) }}
+          <span style="color: #8a9788; font-size: 12px; font-weight: normal;">
+            ({{ "%+.1f"|format(hand.hero_net / hand.bb) if hand.bb > 0 else '?' }}bb)
+          </span>
+        </td>
+      </tr>
+      <tr><td style="color: #8a9788;">Pot final</td><td>
+        ${{ "%.2f"|format(hand.pot) }}
+        <span style="color: #8a9788; font-size: 11px;">({{ "%.1f"|format(hand.pot / hand.bb) if hand.bb > 0 else '?' }}bb)</span>
+        · rake ${{ "%.2f"|format(hand.rake) }}
+      </td></tr>
+    </table>
+  </div>
+
+  <div class="card">
+    <h3>Asientos y posiciones</h3>
+    <table style="margin-top: 8px;">
+      {% for s in hand.seats %}
+      <tr>
+        <td style="font-family: monospace;">Seat {{ s.seat }}</td>
+        <td>
+          {% if s.player == hand.hero %}
+            <span class="pos-badge hero-badge">HERO</span>
+          {% else %}
+            <span class="pos-badge">Villain</span>
+          {% endif %}
+        </td>
+        <td><b style="color: #d4a017;">{{ s.position }}</b></td>
+        <td style="color: #a8b5a3;">
+          ${{ "%.2f"|format(s.stack) }}
+          <span style="color: #5a6858; font-size: 11px;">({{ "%.0f"|format(s.stack / hand.bb) if hand.bb > 0 else '?' }}bb)</span>
+        </td>
+      </tr>
+      {% endfor %}
+    </table>
+  </div>
+</div>
+
+{# Board con cartas reales #}
+{% if hand.flop %}
+<div class="card" style="margin-top: 24px;">
+  <h3>Board</h3>
+  <div style="margin-top: 12px;">
+    {{ cards.board(hand.flop|join(' '), turn_str=hand.turn|string if hand.turn else None, river_str=hand.river|string if hand.river else None, size='lg') }}
+  </div>
+</div>
+{% endif %}
+
+{# Análisis preflop #}
+{% if preflop_dec %}
+<div class="severity-card {% if preflop_dec.matches_gto %}ok{% else %}major{% endif %}" style="margin-top: 24px;">
+  <h3 style="margin-top: 0;">Análisis preflop</h3>
+  <div style="margin-top: 10px; display: flex; gap: 20px; flex-wrap: wrap; margin-bottom: 12px;">
+    <div>
+      <div style="color: #8a9788; font-size: 11px; letter-spacing: 1.5px;">SITUACIÓN</div>
+      <div>{{ preflop_dec.situation_type }}</div>
+    </div>
+    <div>
+      <div style="color: #8a9788; font-size: 11px; letter-spacing: 1.5px;">TU ACCIÓN</div>
+      <span class="action-tag action-{{ preflop_dec.actual_action }}">{{ preflop_dec.actual_action }}</span>
+    </div>
+    <div>
+      <div style="color: #8a9788; font-size: 11px; letter-spacing: 1.5px;">RECOMENDADA</div>
+      <span class="action-tag action-{{ preflop_dec.recommended_action }}">{{ preflop_dec.recommended_action }}</span>
+      {% if preflop_dec.recommended_label %}
+        {% set rl = preflop_dec.recommended_label|lower %}
+        <span class="label-pill" style="
+          {% if 'value' in rl %}background: #27ae60; color: #fff;
+          {% elif 'bluff' in rl %}background: #c0392b; color: #fff;
+          {% elif 'mixed' in rl %}background: #3498db; color: #fff;
+          {% elif 'fold' in rl %}background: #2a2a2a; color: #a8b5a3; border: 1px solid rgba(255,255,255,0.1);
+          {% elif 'call' in rl %}background: #f39c12; color: #fff;
+          {% else %}background: rgba(212, 160, 23, 0.2); color: #d4a017;{% endif %}
+          display: inline-block;
+          padding: 2px 10px;
+          border-radius: 3px;
+          font-size: 11px;
+          font-weight: bold;
+          letter-spacing: 1.5px;
+          font-family: monospace;
+          margin-left: 4px;
+        ">{{ preflop_dec.recommended_label|upper }}</span>
+      {% endif %}
+    </div>
+    <div>
+      <div style="color: #8a9788; font-size: 11px; letter-spacing: 1.5px;">RESULTADO</div>
+      <span class="{% if preflop_dec.matches_gto %}severity-ok{% else %}severity-major{% endif %}">
+        {% if preflop_dec.matches_gto %}✓ Correcto{% else %}✗ Fuera de rango{% endif %}
+      </span>
+    </div>
+  </div>
+  {% if preflop_dec.explanation %}
+    <div class="suggestion">{{ preflop_dec.explanation }}</div>
+  {% endif %}
+</div>
+{% endif %}
+
+{# Análisis avanzado postflop: range advantage + blockers + rango dinámico #}
+{% if advanced and (advanced.range_advantage_flop or advanced.blockers_flop or advanced.villain_range_evolution) %}
+<div class="card" style="margin-top: 24px;">
+  <h3 style="margin-top: 0;">Análisis avanzado postflop</h3>
+  <p style="color: #a8b5a3; font-size: 12px; margin-bottom: 16px;">
+    Range advantage en el flop, blockers de tu mano, y cómo evoluciona el rango estimado del villain con cada acción.
+  </p>
+
+  <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px;">
+
+  {% if advanced.range_advantage_flop %}
+    {% set ra = advanced.range_advantage_flop %}
+    <div style="background: rgba(0,0,0,0.3); padding: 12px; border-radius: 4px; border-left: 3px solid {% if ra.range_advantage > 0.03 %}#27ae60{% elif ra.range_advantage < -0.03 %}#c0392b{% else %}#888{% endif %};">
+      <div style="font-size: 11px; color: #8a9788; letter-spacing: 1.5px; margin-bottom: 6px;">RANGE ADVANTAGE (FLOP)</div>
+      <div style="font-size: 16px; font-weight: bold; color: #e8e3d3; margin-bottom: 4px;">
+        Hero {{ "%.1f"|format(ra.hero_equity*100) }}% vs Villain {{ "%.1f"|format(ra.villain_equity*100) }}%
+      </div>
+      <div style="font-size: 13px; color: {% if ra.range_advantage > 0.03 %}#27ae60{% elif ra.range_advantage < -0.03 %}#c0392b{% else %}#aaa{% endif %};">
+        {{ "%+.1f"|format(ra.range_advantage*100) }}% — {{ ra.verdict }}
+      </div>
+      <div style="font-size: 11px; color: #888; margin-top: 6px;">
+        Calculado con {{ ra.evaluated_runouts }} samples del rango completo (hero: {{ ra.hero_combos }} combos / villain: {{ ra.villain_combos }} combos)
+      </div>
+    </div>
+  {% endif %}
+
+  {% if advanced.blockers_flop %}
+    {% set bl = advanced.blockers_flop %}
+    <div style="background: rgba(0,0,0,0.3); padding: 12px; border-radius: 4px; border-left: 3px solid {% if bl.is_good_bluff_catcher %}#27ae60{% else %}#c0392b{% endif %};">
+      <div style="font-size: 11px; color: #8a9788; letter-spacing: 1.5px; margin-bottom: 6px;">BLOCKERS</div>
+      <div style="font-size: 13px; color: #e8e3d3; margin-bottom: 6px;">
+        Value bloqueado: <b>{{ bl.value_blocked_pct }}%</b><br>
+        Bluff bloqueado: <b>{{ bl.bluff_blocked_pct }}%</b>
+      </div>
+      <div style="font-size: 12px; color: #d4a017;">
+        {{ bl.interpretation }}
+      </div>
+    </div>
+  {% endif %}
+
+  {% if advanced.villain_range_evolution %}
+    {% set ev = advanced.villain_range_evolution %}
+    <div style="background: rgba(0,0,0,0.3); padding: 12px; border-radius: 4px; border-left: 3px solid #d4a017;">
+      <div style="font-size: 11px; color: #8a9788; letter-spacing: 1.5px; margin-bottom: 6px;">RANGO VILLAIN (DINÁMICO)</div>
+      <div style="font-size: 12px; color: #e8e3d3; line-height: 1.8;">
+        {% if ev.flop %}
+        <div>Flop: <b>{{ ev.flop.combos }}</b> combos ({{ ev.flop.pct_of_range }}%)</div>
+        {% endif %}
+        {% if ev.turn %}
+        <div>Turn: <b>{{ ev.turn.combos }}</b> combos ({{ ev.turn.pct_of_range }}%)
+          {% if ev.flop and ev.turn.combos < ev.flop.combos %}
+            <span style="color: #27ae60; font-size: 11px;">↓ filtrado</span>
+          {% endif %}
+        </div>
+        {% endif %}
+        {% if ev.river %}
+        <div>River: <b>{{ ev.river.combos }}</b> combos ({{ ev.river.pct_of_range }}%)
+          {% if ev.turn and ev.river.combos < ev.turn.combos %}
+            <span style="color: #27ae60; font-size: 11px;">↓ filtrado</span>
+          {% endif %}
+        </div>
+        {% endif %}
+      </div>
+      <div style="font-size: 11px; color: #888; margin-top: 8px;">
+        El rango se refina con cada acción del villain (heurística aproximada)
+      </div>
+    </div>
+  {% endif %}
+
+  </div>
+</div>
+{% endif %}
+
+{# Acciones por calle - colapsables con análisis inline #}
+<div style="margin-top: 24px;">
+  <h3 style="margin-bottom: 12px;">Acciones y análisis</h3>
+  <p style="color: #a8b5a3; font-size: 13px; margin-bottom: 16px;">
+    Cada acción de Hero incluye su evaluación inline (tipo de línea, equity, sugerencia).
+    Los valores se muestran en $ y BB (1bb = ${{ "%.2f"|format(hand.bb) }}).
+  </p>
+
+  {# Construir un mapping acción → análisis postflop #}
+  {% set analysis_map = {} %}
+  {% if postflop_dec %}
+    {% for d in postflop_dec %}
+      {% set key = d.street + ':' + d.action_index|string %}
+      {% set _ = analysis_map.update({key: d}) %}
+    {% endfor %}
+  {% endif %}
+
+  {% set streets = [('Preflop', hand.preflop_actions, None, None), ('Flop', hand.flop_actions, hand.flop, 'flop'), ('Turn', hand.turn_actions, hand.turn, 'turn'), ('River', hand.river_actions, hand.river, 'river')] %}
+  {% for street_name, actions, street_cards, street_key in streets %}
+    {% if actions %}
+    <details {% if street_name == 'River' or street_name == 'Turn' %}{% else %}open{% endif %} class="street-block">
+      <summary>
+        <span class="street-label">{{ street_name|upper }}</span>
+        {% if street_cards %}
+          <span style="margin: 0 12px;">
+            {% if street_key == 'flop' %}
+              {{ cards.board(street_cards|join(' '), size='sm') }}
+            {% elif street_key == 'turn' %}
+              {{ cards.card(street_cards|string, size='sm') }}
+            {% elif street_key == 'river' %}
+              {{ cards.card(street_cards|string, size='sm') }}
+            {% endif %}
+          </span>
+        {% endif %}
+        <span class="street-count">{{ actions|length }} acciones</span>
+      </summary>
+      <div class="street-actions">
+        {% for a in actions %}
+        {% set player_pos = hand.position_of(a.player) %}
+        {% set is_hero = (a.player == hand.hero) %}
+        {% set lookup_key = (street_key or 'preflop') + ':' + loop.index0|string %}
+        {% set analysis = analysis_map.get(lookup_key) if is_hero else None %}
+        <div class="action-row {% if is_hero %}is-hero{% endif %} {% if analysis %}has-analysis severity-{{ analysis.severity }}{% endif %}">
+          <div class="action-main">
+            <span class="action-position">
+              {% if is_hero %}
+                <span class="pos-badge hero-badge">HERO</span>
+              {% else %}
+                <span class="pos-badge">{{ player_pos or '?' }}</span>
+              {% endif %}
+            </span>
+            <span class="action-tag action-{{ a.action }}">{{ a.action }}</span>
+            {% if a.amount > 0 or (a.action == 'raises' and a.total > 0) %}
+              {% set amt = a.total if a.action == 'raises' else a.amount %}
+              <span class="action-amount">
+                ${{ "%.2f"|format(amt) }}
+                <span class="bb-value">({{ "%.1f"|format(amt / hand.bb) if hand.bb > 0 else '?' }}bb)</span>
+              </span>
+            {% endif %}
+            {% if a.allin %}<span class="tag" style="margin-left: 8px;">ALL-IN</span>{% endif %}
+            {% if analysis %}
+              <span class="severity-indicator severity-pill severity-{{ analysis.severity }}">
+                {% if analysis.severity == 'ok' %}✓ Correcto
+                {% elif analysis.severity == 'minor' %}! Menor
+                {% else %}✗ Error
+                {% endif %}
+              </span>
+            {% endif %}
+          </div>
+          {% if analysis %}
+          <div class="analysis-inline">
+            <div class="analysis-meta">
+              <span class="line-badge">{{ line_label(analysis.line_type) }}</span>
+              {% if analysis.size_pct %}<span class="meta-pill">{{ "%.0f"|format(analysis.size_pct) }}% pot</span>{% endif %}
+              {% if analysis.hand_tier %}<span class="meta-pill">tier: <b>{{ analysis.hand_tier }}</b></span>{% endif %}
+              {% if analysis.equity %}
+                <span class="meta-pill">
+                  equity: <b style="color: {% if analysis.equity > 0.5 %}#27ae60{% else %}#c0392b{% endif %};">{{ "%.0f"|format(analysis.equity * 100) }}%</b>
+                </span>
+              {% endif %}
+              <span class="meta-pill">{% if analysis.hero_in_position %}IP{% else %}OOP{% endif %}</span>
+            </div>
+
+            {# === FOLD EQUITY === #}
+            {% if analysis.fe_required is not none %}
+            <div class="fe-block">
+              <div class="fe-header">📊 Fold Equity</div>
+              <div class="fe-rows">
+
+                {# Esta mano #}
+                <div class="fe-row">
+                  <span class="fe-label">Esta apuesta:</span>
+                  <span class="fe-stat">
+                    Necesitabas <b style="color: #d4a017;">{{ "%.0f"|format(analysis.fe_required) }}%</b> FE
+                    {% if analysis.fe_required_raw is not none %}
+                      <span style="color:#8a9788; font-size:11px;">({{ "%.0f"|format(analysis.fe_required_raw) }}% si tuvieras 0 equity)</span>
+                    {% endif %}
+                  </span>
+                  <span class="fe-outcome">
+                    {% if analysis.fe_realized == 1 %}
+                      <b style="color: #27ae60;">✓ Villain foldeó</b>
+                    {% elif analysis.fe_realized == 0 %}
+                      <b style="color: #c0392b;">✗ Villain no foldeó</b>
+                    {% else %}
+                      <span style="color: #8a9788;">— (no hubo respuesta)</span>
+                    {% endif %}
+                  </span>
+                </div>
+
+                {% if analysis.fe_ev_if_called is not none %}
+                <div class="fe-row">
+                  <span class="fe-label">Modelo pedagógico:</span>
+                  <span class="fe-stat">
+                    EV si pagan:
+                    <b style="color:{% if analysis.fe_ev_if_called >= 0 %}#27ae60{% else %}#c0392b{% endif %};">
+                      ${{ "%.2f"|format(analysis.fe_ev_if_called) }}
+                    </b>
+                  </span>
+                  <span class="fe-outcome">
+                    {% if analysis.fe_multiway_players and analysis.fe_multiway_players > 1 %}
+                      <span style="color:#d4a017;">multiway: {{ analysis.fe_multiway_players }} rivales respondieron</span>
+                    {% else %}
+                      <span style="color:#8a9788;">{{ analysis.range_profile or 'GTO / neutral' }}</span>
+                    {% endif %}
+                  </span>
+                </div>
+                {% endif %}
+
+                {# Histórico mismo line + board #}
+                {% set h_spec = analysis.fe_history_specific %}
+                {% if h_spec and h_spec.n_total > 0 %}
+                <div class="fe-row">
+                  <span class="fe-label">
+                    Tu histórico ({{ line_label(analysis.line_type) }}
+                    {% if analysis.board_category %}· {{ analysis.board_category }}{% endif %}):
+                  </span>
+                  <span class="fe-stat">
+                    {% set realized = h_spec.fe_pct %}
+                    {% set required = analysis.fe_required %}
+                    {% set diff = realized - required %}
+                    Real <b style="color: {% if diff >= 0 %}#27ae60{% else %}#c0392b{% endif %};">{{ "%.0f"|format(realized) }}%</b>
+                    <span style="color: #8a9788; font-size: 11px;">({{ h_spec.n_folded }}/{{ h_spec.n_total }})</span>
+                    {% if not h_spec.significant %}
+                      <span style="color: #8a9788; font-size: 10px; margin-left: 6px;">(muestra chica)</span>
+                    {% endif %}
+                  </span>
+                  <span class="fe-outcome">
+                    {% if h_spec.significant %}
+                      {% if diff >= 5 %}
+                        <span style="color: #27ae60; font-size: 12px;">→ +EV de bluff</span>
+                      {% elif diff <= -5 %}
+                        <span style="color: #c0392b; font-size: 12px;">→ -EV de bluff</span>
+                      {% else %}
+                        <span style="color: #d4a017; font-size: 12px;">→ break-even</span>
+                      {% endif %}
+                    {% endif %}
+                  </span>
+                </div>
+                {% endif %}
+
+                {# Histórico general (solo si el específico no tuvo suficiente muestra) #}
+                {% set h_gen = analysis.fe_history_general %}
+                {% if h_gen and h_gen.n_total > 0 and (not h_spec or not h_spec.significant) %}
+                <div class="fe-row">
+                  <span class="fe-label">
+                    Tu histórico general ({{ line_label(analysis.line_type) }}, todos los boards):
+                  </span>
+                  <span class="fe-stat">
+                    {% set realized_g = h_gen.fe_pct %}
+                    {% set diff_g = realized_g - analysis.fe_required %}
+                    Real <b style="color: {% if diff_g >= 0 %}#27ae60{% else %}#c0392b{% endif %};">{{ "%.0f"|format(realized_g) }}%</b>
+                    <span style="color: #8a9788; font-size: 11px;">({{ h_gen.n_folded }}/{{ h_gen.n_total }})</span>
+                  </span>
+                </div>
+                {% endif %}
+
+              </div>
+
+              <div class="fe-help">
+                {% if analysis.hand_tier in ('air', 'gutshot', 'overcards', 'weak_pair') %}
+                  Este es un <b>bluff/semi-bluff</b>: la FE mostrada ya descuenta tu equity estimada cuando te pagan.
+                {% elif analysis.hand_tier in ('strong_made', 'two_pair', 'set', 'straight', 'flush', 'full_house', 'straight_flush') %}
+                  Mano fuerte: la FE no es lo más relevante (querés que paguen), pero sirve para entender el sizing.
+                {% endif %}
+              </div>
+            </div>
+            {% endif %}
+
+            <div class="analysis-text">{{ analysis.concept_evaluation }}</div>
+            {% if analysis.suggestion %}
+              <div class="analysis-suggestion">💡 {{ analysis.suggestion }}</div>
+            {% endif %}
+          </div>
+          {% endif %}
+        </div>
+        {% endfor %}
+      </div>
+    </details>
+    {% endif %}
+  {% endfor %}
+</div>
+
+<style>
+.street-block {
+  background: rgba(0,0,0,0.25);
+  border: 1px solid rgba(255,255,255,0.08);
+  border-radius: 6px;
+  margin-bottom: 10px;
+  overflow: hidden;
+}
+.street-block summary {
+  padding: 12px 16px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  list-style: none;
+  user-select: none;
+  background: rgba(212, 160, 23, 0.05);
+}
+.street-block summary::-webkit-details-marker { display: none; }
+.street-block summary::before {
+  content: '▸';
+  color: #d4a017;
+  font-size: 14px;
+  margin-right: 4px;
+  transition: transform 0.2s;
+}
+.street-block[open] summary::before {
+  transform: rotate(90deg);
+}
+.street-block summary:hover {
+  background: rgba(212, 160, 23, 0.1);
+}
+.street-label {
+  color: #d4a017;
+  font-family: monospace;
+  font-size: 13px;
+  letter-spacing: 2px;
+  font-weight: bold;
+}
+.street-count {
+  margin-left: auto;
+  color: #8a9788;
+  font-size: 11px;
+  letter-spacing: 1.5px;
+}
+.street-actions {
+  padding: 8px 16px 14px;
+  border-top: 1px solid rgba(255,255,255,0.05);
+}
+.action-row {
+  padding: 6px 0;
+  font-size: 13px;
+}
+.action-row.is-hero {
+  background: rgba(212, 160, 23, 0.06);
+  padding: 8px 10px;
+  border-radius: 4px;
+  margin: 4px -10px;
+}
+.action-row.has-analysis {
+  border-left: 3px solid;
+  padding-left: 10px;
+}
+.action-row.has-analysis.severity-ok { border-left-color: #27ae60; }
+.action-row.has-analysis.severity-minor { border-left-color: #d4a017; }
+.action-row.has-analysis.severity-major { border-left-color: #c0392b; }
+
+.action-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.action-position {
+  min-width: 70px;
+}
+.pos-badge {
+  display: inline-block;
+  padding: 2px 8px;
+  background: rgba(168, 181, 163, 0.15);
+  color: #a8b5a3;
+  border-radius: 3px;
+  font-family: monospace;
+  font-size: 11px;
+  font-weight: bold;
+  letter-spacing: 1px;
+  min-width: 36px;
+  text-align: center;
+}
+.hero-badge {
+  background: rgba(212, 160, 23, 0.2);
+  color: #d4a017;
+}
+.action-amount {
+  font-family: monospace;
+  color: #f4ecd5;
+  margin-left: 4px;
+}
+.bb-value {
+  color: #8a9788;
+  font-size: 11px;
+  margin-left: 4px;
+}
+.severity-pill {
+  display: inline-block;
+  padding: 2px 10px;
+  border-radius: 3px;
+  font-family: monospace;
+  font-size: 11px;
+  font-weight: bold;
+  letter-spacing: 1px;
+  margin-left: auto;
+}
+.severity-pill.severity-ok    { background: rgba(39, 174, 96, 0.2); color: #27ae60; }
+.severity-pill.severity-minor { background: rgba(212, 160, 23, 0.2); color: #d4a017; }
+.severity-pill.severity-major { background: rgba(192, 57, 43, 0.2); color: #c0392b; }
+
+.analysis-inline {
+  margin-top: 8px;
+  padding: 10px 12px;
+  background: rgba(0,0,0,0.3);
+  border-radius: 4px;
+  border-left: 2px solid rgba(212, 160, 23, 0.3);
+}
+.analysis-meta {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+  font-size: 11px;
+}
+.line-badge {
+  background: rgba(212, 160, 23, 0.2);
+  color: #d4a017;
+  padding: 2px 8px;
+  border-radius: 3px;
+  font-weight: bold;
+  font-family: monospace;
+  letter-spacing: 1px;
+}
+.meta-pill {
+  color: #a8b5a3;
+  padding: 2px 8px;
+  background: rgba(255,255,255,0.04);
+  border-radius: 3px;
+  font-family: monospace;
+}
+.analysis-text {
+  color: #e8e3d3;
+  font-size: 13px;
+  margin: 6px 0;
+}
+.analysis-suggestion {
+  color: #a8b5a3;
+  font-size: 12px;
+  font-style: italic;
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px dashed rgba(255,255,255,0.08);
+}
+.fe-block {
+  background: rgba(212, 160, 23, 0.05);
+  border: 1px solid rgba(212, 160, 23, 0.15);
+  border-radius: 4px;
+  padding: 10px 12px;
+  margin: 8px 0;
+}
+.fe-header {
+  font-size: 11px;
+  color: #d4a017;
+  font-family: monospace;
+  letter-spacing: 1.2px;
+  margin-bottom: 6px;
+}
+.fe-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.fe-row {
+  display: grid;
+  grid-template-columns: minmax(160px, 1fr) minmax(160px, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  color: #e8e3d3;
+}
+.fe-label {
+  color: #a8b5a3;
+}
+.fe-stat {
+  font-family: monospace;
+}
+.fe-outcome {
+  text-align: right;
+}
+.fe-help {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px dashed rgba(255,255,255,0.08);
+  color: #8a9788;
+  font-size: 11px;
+  font-style: italic;
+}
+@media (max-width: 700px) {
+  .fe-row { grid-template-columns: 1fr; }
+  .fe-outcome { text-align: left; }
+}
+</style>
+
+{# Showdown #}
+{% if hand.shows %}
+<div class="card" style="margin-top: 24px;">
+  <h3>Showdown</h3>
+  <table style="margin-top: 8px;">
+    {% for player, cards_list in hand.shows.items() %}
+    <tr>
+      <td>
+        {% if player == hand.hero %}
+          <span class="pos-badge hero-badge">HERO</span>
+        {% else %}
+          <span class="pos-badge">{{ hand.position_of(player) or 'Villain' }}</span>
+        {% endif %}
+      </td>
+      <td>
+        {{ cards.hand(cards_list|join(' '), size='sm') }}
+      </td>
+    </tr>
+    {% endfor %}
+  </table>
+</div>
+{% endif %}
+
+{% endblock %}

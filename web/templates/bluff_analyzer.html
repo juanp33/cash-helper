@@ -1,0 +1,339 @@
+{% extends 'base.html' %}
+{% import 'macros/cards.html' as cards %}
+{% block content %}
+
+<style>
+  .subnav {
+    display: flex; gap: 4px; margin-bottom: 20px;
+    border-bottom: 1px solid rgba(212, 160, 23, 0.2);
+  }
+  .subnav a {
+    padding: 10px 18px;
+    color: #8a9788; text-decoration: none;
+    font-size: 12px; font-family: monospace;
+    letter-spacing: 1.5px; text-transform: uppercase;
+    border-bottom: 2px solid transparent;
+  }
+  .subnav a:hover { color: #d4a017; }
+  .subnav a.active { color: #d4a017; border-bottom-color: #d4a017; }
+
+  .filter-bar {
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+    margin-bottom: 12px; padding: 10px 14px;
+    background: rgba(0,0,0,0.3); border-radius: 6px;
+    border: 1px solid rgba(212, 160, 23, 0.15);
+  }
+  .filter-label {
+    font-size: 11px; color: #8a9788; font-family: monospace;
+    letter-spacing: 1.5px; text-transform: uppercase;
+  }
+  .stake-pill {
+    padding: 5px 12px; border-radius: 999px;
+    font-size: 11px; font-family: monospace; font-weight: bold;
+    text-decoration: none; letter-spacing: 1px;
+    background: rgba(232, 227, 211, 0.05);
+    color: #a8b5a3;
+    border: 1px solid rgba(232, 227, 211, 0.1);
+  }
+  .stake-pill:hover { color: #d4a017; }
+  .stake-pill.active { background: #d4a017; color: #0a1810; border-color: #d4a017; }
+  .session-banner {
+    margin-bottom: 16px; padding: 10px 14px;
+    background: rgba(212, 160, 23, 0.08);
+    border-left: 3px solid #d4a017;
+    border-radius: 4px;
+    font-size: 13px; color: #d4d0a8;
+    display: flex; align-items: center; justify-content: space-between; gap: 14px;
+    flex-wrap: wrap;
+  }
+  .session-banner b { color: #f4ecd5; }
+  .session-select-inline {
+    background: rgba(0,0,0,0.4);
+    color: #e8e3d3;
+    border: 1px solid rgba(232, 227, 211, 0.15);
+    border-radius: 4px;
+    padding: 5px 8px;
+    font-family: monospace;
+    font-size: 11px;
+    cursor: pointer;
+    min-width: 240px;
+  }
+
+  .summary-grid {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 12px; margin-bottom: 24px;
+  }
+  .summary-card {
+    background: rgba(0,0,0,0.35); padding: 14px 16px;
+    border-radius: 6px; border: 1px solid rgba(212, 160, 23, 0.15);
+  }
+  .summary-card .label {
+    font-size: 11px; color: #8a9788; font-family: monospace;
+    letter-spacing: 1.5px; text-transform: uppercase;
+  }
+  .summary-card .value {
+    font-size: 24px; font-weight: bold; color: #e8e3d3;
+    margin-top: 4px; font-family: monospace;
+  }
+  .summary-card .sub {
+    font-size: 11px; color: #8a9788; margin-top: 2px;
+  }
+  .pos { color: #27ae60; }
+  .neg { color: #c0392b; }
+  .neutral { color: #d4a017; }
+
+  .breakdown-table {
+    width: 100%; margin-bottom: 24px;
+    border-collapse: collapse; background: rgba(0,0,0,0.2);
+  }
+  .breakdown-table th, .breakdown-table td {
+    padding: 8px 12px; text-align: left;
+    border-bottom: 1px solid rgba(232, 227, 211, 0.06);
+    font-size: 12px;
+  }
+  .breakdown-table th {
+    color: #8a9788; font-family: monospace;
+    letter-spacing: 1.2px; text-transform: uppercase;
+    font-size: 10px;
+  }
+  .breakdown-table .name { color: #d4a017; font-family: monospace; }
+
+  .bluff-row {
+    display: grid; grid-template-columns: auto 1fr auto auto auto auto;
+    gap: 12px; align-items: center;
+    padding: 10px 14px;
+    background: rgba(0,0,0,0.2);
+    border-left: 3px solid;
+    border-radius: 4px;
+    margin-bottom: 6px;
+    font-size: 12px;
+  }
+  .bluff-row.success { border-left-color: #27ae60; }
+  .bluff-row.called { border-left-color: #c0392b; }
+  .bluff-row .verdict-icon { font-size: 18px; }
+  .bluff-row .board-mini {
+    font-family: monospace; color: #a8b5a3;
+  }
+  .bluff-row .hand-tier {
+    font-size: 10px; color: #8a9788; font-style: italic;
+  }
+  .bluff-row .ev {
+    font-family: monospace; font-weight: bold;
+  }
+  .verdict-pill {
+    padding: 2px 8px; border-radius: 3px;
+    font-size: 10px; font-family: monospace;
+    letter-spacing: 1px;
+  }
+  .verdict-pill.win {
+    background: rgba(39, 174, 96, 0.15);
+    color: #27ae60;
+  }
+  .verdict-pill.lose {
+    background: rgba(192, 57, 43, 0.15);
+    color: #c0392b;
+  }
+</style>
+
+<div class="subnav">
+  <a href="{{ url_for('postflop', session=nav_session, stake=nav_stake) }}">Postflop</a>
+  <a href="{{ url_for('mistakes', session=nav_session, stake=nav_stake) }}">Preflop</a>
+  <a href="{{ url_for('showdown_ev', session=nav_session, stake=nav_stake) }}">Calls (Showdown EV)</a>
+  <a href="{{ url_for('bluff_analyzer', session=nav_session, stake=nav_stake) }}" class="active">Bluffs River</a>
+  <a href="{{ url_for('study') }}">Estudio</a>
+</div>
+
+{% if current_session %}
+<div class="session-banner">
+  <div>Filtrando por sesión: <b>{{ current_session.label }}</b> · {{ current_session.hands }} manos</div>
+  <a href="{{ url_for('bluff_analyzer', stake=current_stake) }}" class="stake-pill">✕ Limpiar sesión</a>
+</div>
+{% endif %}
+
+{% if global_stakes and global_stakes|length > 1 %}
+<div class="filter-bar">
+  <span class="filter-label">Nivel{% if current_session %} (en sesión){% endif %}:</span>
+  <a href="{{ url_for('bluff_analyzer', session=current_session_id) }}" class="stake-pill {% if current_stake is none %}active{% endif %}">Todos</a>
+  {% for s in global_stakes %}
+    {% set session_n = namespace(value=0) %}
+    {% if current_session %}
+      {% for ss in available_stakes %}
+        {% if (ss.bb - s.bb)|abs < 0.0001 %}{% set session_n.value = ss.n %}{% endif %}
+      {% endfor %}
+    {% endif %}
+    <a href="{{ url_for('bluff_analyzer', stake=s.bb, session=current_session_id) }}"
+       class="stake-pill {% if current_stake is not none and (current_stake - s.bb)|abs < 0.0001 %}active{% endif %}"
+       {% if current_session and session_n.value == 0 %}style="opacity: 0.4;"{% endif %}>
+      {{ s.label }}{% if current_session %} ({{ session_n.value }}){% endif %}
+    </a>
+  {% endfor %}
+</div>
+{% endif %}
+
+{% if all_sessions and all_sessions|length > 0 %}
+<div class="filter-bar">
+  <span class="filter-label">Sesión:</span>
+  <select class="session-select-inline" onchange="if(this.value){window.location='?{% if current_stake is not none %}stake={{ current_stake }}&{% endif %}session='+this.value}else{window.location='?{% if current_stake is not none %}stake={{ current_stake }}{% endif %}'}">
+    <option value="">Todas ({{ all_sessions|length }} sesiones)</option>
+    {% for s in all_sessions %}
+      <option value="{{ s.session_id }}" {% if current_session_id == s.session_id %}selected{% endif %}>
+        {{ s.label }} · {{ s.hands }} manos · {% if s.net_usd >= 0 %}+{% endif %}${{ "%.2f"|format(s.net_usd) }}
+      </option>
+    {% endfor %}
+  </select>
+</div>
+{% endif %}
+
+<h1 style="font-size: 22px; color: #d4a017; letter-spacing: 1px; margin-bottom: 6px;">
+  Análisis de Faroles en River
+</h1>
+<p style="color: #a8b5a3; font-size: 13px; margin-bottom: 20px; max-width: 800px;">
+  Detecta tus bluffs/semi-bluffs en river (apuestas con manos débiles: air, gutshots, pares marginales)
+  y compara la <b>fold equity requerida</b> (según tu sizing) vs la <b>FE realizada</b> (cuánto te foldearon).
+  Muestra dónde tus bluffs son +EV y dónde estás tirando plata.
+</p>
+
+{% if result.total == 0 %}
+<div style="text-align: center; padding: 40px; color: #8a9788;">
+  <p>No se detectaron faroles de river en este filtro.</p>
+  <p style="font-size: 11px;">Un farol de river se cuenta cuando hacés bet o raise (≥30% pot) con mano débil (air, gutshot, par medio, draws).</p>
+</div>
+{% else %}
+
+{# === SUMMARY === #}
+<div class="summary-grid">
+  <div class="summary-card">
+    <div class="label">Total Bluffs</div>
+    <div class="value">{{ result.total }}</div>
+    <div class="sub">apuestas con mano débil</div>
+  </div>
+  <div class="summary-card">
+    <div class="label">FE Realizada</div>
+    <div class="value {% if result.fe_realized_pct >= result.fe_required_avg %}pos{% else %}neg{% endif %}">{{ result.fe_realized_pct }}%</div>
+    <div class="sub">villains foldearon</div>
+  </div>
+  <div class="summary-card">
+    <div class="label">FE Requerida (promedio)</div>
+    <div class="value neutral">{{ result.fe_required_avg }}%</div>
+    <div class="sub">según tu sizing</div>
+  </div>
+  <div class="summary-card">
+    <div class="label">Edge</div>
+    <div class="value {% if result.edge_pct > 0 %}pos{% else %}neg{% endif %}">{{ "%+.1f"|format(result.edge_pct) }}%</div>
+    <div class="sub">realizada vs requerida</div>
+  </div>
+  <div class="summary-card">
+    <div class="label">EV Total</div>
+    <div class="value {% if result.ev_total_bb > 0 %}pos{% else %}neg{% endif %}">{{ "%+.1f"|format(result.ev_total_bb) }} BB</div>
+    <div class="sub">{{ "%+.1f"|format(result.ev_avg_bb) }} BB promedio</div>
+  </div>
+</div>
+
+{# === VEREDICTO TEXTUAL === #}
+{% if result.edge_pct > 10 %}
+<div style="background: rgba(39, 174, 96, 0.1); border-left: 3px solid #27ae60; padding: 14px 18px; margin-bottom: 24px; border-radius: 4px;">
+  <b style="color: #27ae60;">✓ Sos un buen bluffeador en river.</b>
+  <span style="color: #a8b5a3;">Tu FE realizada supera la requerida por {{ "%+.1f"|format(result.edge_pct) }}%. Tus faroles generan +EV consistente — repetí el patrón.</span>
+</div>
+{% elif result.edge_pct > 0 %}
+<div style="background: rgba(212, 160, 23, 0.1); border-left: 3px solid #d4a017; padding: 14px 18px; margin-bottom: 24px; border-radius: 4px;">
+  <b style="color: #d4a017;">⚠ Tus faroles son marginalmente +EV.</b>
+  <span style="color: #a8b5a3;">Edge chico ({{ "%+.1f"|format(result.edge_pct) }}%). Revisá los breakdowns para identificar qué tipo de bluffs te funcionan y cuáles deberías evitar.</span>
+</div>
+{% else %}
+<div style="background: rgba(192, 57, 43, 0.1); border-left: 3px solid #c0392b; padding: 14px 18px; margin-bottom: 24px; border-radius: 4px;">
+  <b style="color: #c0392b;">✗ Tus faroles son -EV en promedio.</b>
+  <span style="color: #a8b5a3;">Edge negativo ({{ "%+.1f"|format(result.edge_pct) }}%). Estás bluffeando spots donde la FE realizada no alcanza para break-even. Revisá los breakdowns para ajustar.</span>
+</div>
+{% endif %}
+
+{# === BREAKDOWNS === #}
+<div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 18px; margin-bottom: 24px;">
+  <div>
+    <h3 style="font-size: 13px; color: #d4a017; letter-spacing: 1.5px; text-transform: uppercase; margin-bottom: 10px;">
+      Por Tamaño
+    </h3>
+    <table class="breakdown-table">
+      <tr><th>Sizing</th><th>N</th><th>FE</th><th>EV</th></tr>
+      {% for s in result.by_size %}
+      <tr>
+        <td class="name">{{ s.name }}</td>
+        <td>{{ s.n }}</td>
+        <td class="{% if s.fe_realized_pct >= s.fe_required_avg %}pos{% else %}neg{% endif %}">{{ s.fe_realized_pct }}%</td>
+        <td class="{% if s.ev_total_bb > 0 %}pos{% else %}neg{% endif %}">{{ "%+.1f"|format(s.ev_total_bb) }}</td>
+      </tr>
+      {% endfor %}
+    </table>
+  </div>
+
+  <div>
+    <h3 style="font-size: 13px; color: #d4a017; letter-spacing: 1.5px; text-transform: uppercase; margin-bottom: 10px;">
+      Por Board
+    </h3>
+    <table class="breakdown-table">
+      <tr><th>Board</th><th>N</th><th>FE</th><th>EV</th></tr>
+      {% for s in result.by_board %}
+      <tr>
+        <td class="name">{{ s.name }}</td>
+        <td>{{ s.n }}</td>
+        <td class="{% if s.fe_realized_pct >= s.fe_required_avg %}pos{% else %}neg{% endif %}">{{ s.fe_realized_pct }}%</td>
+        <td class="{% if s.ev_total_bb > 0 %}pos{% else %}neg{% endif %}">{{ "%+.1f"|format(s.ev_total_bb) }}</td>
+      </tr>
+      {% endfor %}
+    </table>
+  </div>
+
+  <div>
+    <h3 style="font-size: 13px; color: #d4a017; letter-spacing: 1.5px; text-transform: uppercase; margin-bottom: 10px;">
+      Por Mano (tier)
+    </h3>
+    <table class="breakdown-table">
+      <tr><th>Tier</th><th>N</th><th>FE</th><th>EV</th></tr>
+      {% for s in result.by_tier %}
+      <tr>
+        <td class="name">{{ s.name }}</td>
+        <td>{{ s.n }}</td>
+        <td class="{% if s.fe_realized_pct >= s.fe_required_avg %}pos{% else %}neg{% endif %}">{{ s.fe_realized_pct }}%</td>
+        <td class="{% if s.ev_total_bb > 0 %}pos{% else %}neg{% endif %}">{{ "%+.1f"|format(s.ev_total_bb) }}</td>
+      </tr>
+      {% endfor %}
+    </table>
+  </div>
+</div>
+
+{# === LISTADO DE BLUFFS INDIVIDUALES === #}
+<h3 style="font-size: 13px; color: #d4a017; letter-spacing: 1.5px; text-transform: uppercase; margin-bottom: 12px;">
+  Faroles individuales (ordenados por sizing)
+</h3>
+
+{% for b in result.bluffs %}
+<a href="{{ url_for('hand_detail', hand_id=b.hand_id) }}"
+   style="text-decoration: none; color: inherit; display: block;">
+  <div class="bluff-row {{ b.verdict }}">
+    <div class="verdict-icon">
+      {% if b.fe_realized %}<span style="color: #27ae60;">✓</span>{% else %}<span style="color: #c0392b;">✗</span>{% endif %}
+    </div>
+    <div>
+      <div style="color: #d4a017; font-family: monospace; font-weight: bold;">{{ b.hero_hand_label or '?' }}</div>
+      <div class="hand-tier">{{ b.hand_tier }} · {{ b.line_type }} · {{ b.board_category or '-' }}</div>
+    </div>
+    <div class="board-mini">
+      {{ b.flop }}{% if b.turn %} · {{ b.turn }}{% endif %}{% if b.river %} · {{ b.river }}{% endif %}
+    </div>
+    <div style="text-align: right;">
+      <div style="font-family: monospace; font-size: 11px; color: #a8b5a3;">{{ "%.0f"|format(b.size_pct or 0) }}% pot</div>
+      <div style="font-size: 10px; color: #8a9788;">${{ "%.2f"|format(b.bet_size) }}</div>
+    </div>
+    <div style="text-align: right; font-family: monospace; font-size: 11px;">
+      <span style="color: #a8b5a3;">{{ "%.0f"|format(b.fe_required) }}% FE</span>
+    </div>
+    <div class="ev {% if b.ev_bb > 0 %}pos{% else %}neg{% endif %}">
+      {{ "%+.1f"|format(b.ev_bb) }} BB
+    </div>
+  </div>
+</a>
+{% endfor %}
+
+{% endif %}
+
+{% endblock %}

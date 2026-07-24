@@ -1,0 +1,224 @@
+{% extends 'base.html' %}
+{% block content %}
+<div style="margin-bottom: 12px;">
+  <a href="{{ url_for('index') }}" class="btn btn-secondary" style="font-size: 11px;">← Volver al Dashboard</a>
+</div>
+
+<h2>Insights agregados</h2>
+<p style="color: #a8b5a3; margin-bottom: 24px;">
+  Patrones detectados a través de TODAS tus manos. Esto se vuelve más preciso con cada sesión que cargues.
+</p>
+
+<div class="card-emphasis card">
+  <h3>Tu juego en números</h3>
+  <p>Con {{ stats.total_hands }} manos analizadas hasta ahora:</p>
+  <ul style="margin-top: 12px; padding-left: 20px; color: #a8b5a3;">
+    <li>Ganás/perdés {{ "%.1f"|format(stats.bb_per_100) }} bb/100 manos</li>
+    <li>Jugás voluntariamente el {{ "%.1f"|format(stats.vpip) }}% de las manos</li>
+    <li>Aplicaste estrategia óptima preflop en el {{ "%.1f"|format(stats.total_hands > 0 and stats.total_hands or 0) }}% de las decisiones evaluables</li>
+    <li>{{ post.by_severity.get('major', 0) }} errores conceptuales graves detectados postflop</li>
+  </ul>
+  {% if stats.total_hands < 500 %}
+  <p style="color: #d4a017; margin-top: 14px; font-size: 13px;">
+    Con menos de 500 manos los patrones son preliminares.
+    Apuntá a 1.000+ manos para insights estadísticamente fiables.
+  </p>
+  {% endif %}
+</div>
+
+<h2>Performance por posición</h2>
+<div class="card" style="padding: 0;">
+  <table>
+    <tr><th>Posición</th><th>Manos</th><th>Net</th><th>bb/100</th><th>Análisis</th></tr>
+    {% for r in by_pos %}
+    <tr>
+      <td><b>{{ r.hero_position }}</b></td>
+      <td>{{ r.n }}</td>
+      <td class="{% if (r.net or 0) >= 0 %}pos{% else %}neg{% endif %}">
+        ${{ "%.2f"|format(r.net or 0) }}
+      </td>
+      <td>
+        {% set bb_100 = ((r.net or 0) / (r.bb or 0.02) / r.n * 100) if r.n > 0 else 0 %}
+        {{ "%.1f"|format(bb_100) }}
+      </td>
+      <td style="color: #a8b5a3; font-size: 12px;">
+        {% if r.hero_position == 'BB' and bb_100 < -40 %}
+          Normal: BB siempre pierde plata absoluta porque pagás ciega ciega
+        {% elif r.hero_position == 'BTN' and bb_100 < 5 %}
+          BTN debería ser tu posición más rentable, revisá
+        {% elif r.hero_position in ('UTG', 'MP') and bb_100 < -10 %}
+          Posiciones tempranas: jugá solo rango fuerte
+        {% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+  </table>
+</div>
+
+<h2 style="margin-top: 32px;">Performance por textura de board</h2>
+<div class="card">
+  <p style="color: #a8b5a3; margin-bottom: 14px;">
+    Cómo te va en cada tipo de board postflop. Una ratio alta de "issues" indica que necesitás
+    estudiar ese tipo de board específicamente.
+  </p>
+  {% if by_board %}
+  <table>
+    <tr><th>Categoría</th><th>Decisiones</th><th>Con problemas</th><th>Graves</th><th>% Problemáticas</th></tr>
+    {% for b in by_board %}
+    <tr>
+      <td><b>{{ b.board_category }}</b></td>
+      <td>{{ b.n }}</td>
+      <td>{{ b.issues }}</td>
+      <td class="severity-major">{{ b.majors }}</td>
+      <td>
+        {% set pct = (b.issues / b.n * 100) if b.n > 0 else 0 %}
+        <span class="{% if pct > 30 %}severity-major{% elif pct > 15 %}severity-minor{% else %}severity-ok{% endif %}">
+          {{ "%.0f"|format(pct) }}%
+        </span>
+      </td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% else %}
+  <div class="empty-state">Necesitás más decisiones postflop para ver este desglose.</div>
+  {% endif %}
+</div>
+
+{# === NUEVA SECCIÓN: Por TIPO DE LÍNEA === #}
+{% if by_line %}
+<h2 style="margin-top: 32px;">Performance por tipo de línea</h2>
+<div class="card">
+  <p style="color: #a8b5a3; margin-bottom: 14px;">
+    Cuántas veces hiciste cada tipo de línea postflop (cbet, donk, c-raise, etc.) y cuántas fueron problemáticas.
+    Una ratio alta de "graves" en una línea específica indica que tenés que estudiarla.
+  </p>
+  <table>
+    <tr><th>Línea</th><th>Veces</th><th>Graves</th><th>Menores</th><th>Equity prom</th><th>% Problema</th></tr>
+    {% for l in by_line %}
+    <tr>
+      <td><b>{{ line_label(l.line_type) }}</b></td>
+      <td>{{ l.n }}</td>
+      <td class="severity-major">{{ l.majors or 0 }}</td>
+      <td class="severity-minor">{{ l.minors or 0 }}</td>
+      <td>{% if l.avg_equity %}{{ "%.0f"|format(l.avg_equity * 100) }}%{% else %}—{% endif %}</td>
+      <td>
+        {% set total_issues = (l.majors or 0) + (l.minors or 0) %}
+        {% set pct = (total_issues / l.n * 100) if l.n > 0 else 0 %}
+        <span class="{% if pct > 30 %}severity-major{% elif pct > 15 %}severity-minor{% else %}severity-ok{% endif %}">
+          {{ "%.0f"|format(pct) }}%
+        </span>
+      </td>
+    </tr>
+    {% endfor %}
+  </table>
+</div>
+{% endif %}
+
+{# === NUEVA SECCIÓN: Por TEXTURA ESPECÍFICA === #}
+{% if by_texture %}
+<h2 style="margin-top: 32px;">Performance por textura específica de board</h2>
+<div class="card">
+  <p style="color: #a8b5a3; margin-bottom: 14px;">
+    Texturas detalladas (monotone paired, two-tone connected, rainbow dry, etc.). Las que tienen muchos errores son donde necesitás estudio específico.
+  </p>
+  <table>
+    <tr><th>Textura</th><th>Decisiones</th><th>Graves</th><th>Equity prom</th><th>% Problema</th></tr>
+    {% for t in by_texture %}
+    <tr>
+      <td style="font-family: monospace;"><b>{{ t.board_description }}</b></td>
+      <td>{{ t.n }}</td>
+      <td class="severity-major">{{ t.majors or 0 }}</td>
+      <td>{% if t.avg_equity %}{{ "%.0f"|format(t.avg_equity * 100) }}%{% else %}—{% endif %}</td>
+      <td>
+        {% set pct = (t.issues / t.n * 100) if t.n > 0 else 0 %}
+        <span class="{% if pct > 30 %}severity-major{% elif pct > 15 %}severity-minor{% else %}severity-ok{% endif %}">
+          {{ "%.0f"|format(pct) }}%
+        </span>
+      </td>
+    </tr>
+    {% endfor %}
+  </table>
+</div>
+{% endif %}
+
+{# === NUEVA: Equity promedio por tipo de acción === #}
+{% if avg_eq and avg_eq.avg_eq_bet %}
+<h2 style="margin-top: 32px;">Equity promedio en tus decisiones</h2>
+<div class="card">
+  <div class="grid-3">
+    <div class="stat">
+      <div class="label">Equity al APOSTAR</div>
+      <div class="value">{{ "%.0f"|format((avg_eq.avg_eq_bet or 0) * 100) }}%</div>
+      <div class="sub">Ideal: >55%</div>
+    </div>
+    <div class="stat">
+      <div class="label">Equity al CALLEAR</div>
+      <div class="value">{{ "%.0f"|format((avg_eq.avg_eq_call or 0) * 100) }}%</div>
+      <div class="sub">Ideal: >35%</div>
+    </div>
+    <div class="stat">
+      <div class="label">Equity al FOLDEAR</div>
+      <div class="value">{{ "%.0f"|format((avg_eq.avg_eq_fold or 0) * 100) }}%</div>
+      <div class="sub">Ideal: &lt;25%</div>
+    </div>
+  </div>
+  <p style="color: #a8b5a3; font-size: 13px; margin-top: 14px;">
+    Estos números son equity contra el rango estimado del rival. Si tu "equity al foldear" es alta, estás foldeando manos buenas. Si tu "equity al apostar" es baja, estás bluffeando demasiado.
+  </p>
+</div>
+{% endif %}
+
+<h2 style="margin-top: 32px;">Tus leaks recurrentes</h2>
+<div class="card">
+  <p style="color: #a8b5a3; margin-bottom: 14px;">
+    Cuanto más alto el contador, más urgente trabajarlo. Click en el tag para ver las manos.
+  </p>
+  {% if post.top_issue_tags %}
+  {% for tag, count in post.top_issue_tags[:10] %}
+    <div style="margin-bottom: 14px; padding: 12px; background: rgba(0,0,0,0.3); border-radius: 6px;">
+      <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 6px;">
+        <span class="tag">{{ tag }}</span>
+        <span style="color: #d4a017; font-family: monospace; font-size: 13px;">{{ count }} veces</span>
+      </div>
+      <div style="color: #a8b5a3; font-size: 13px;">{{ tag_label(tag) }}</div>
+    </div>
+  {% endfor %}
+  {% else %}
+  <div class="empty-state">No hay patrones recurrentes todavía (necesitás más manos).</div>
+  {% endif %}
+</div>
+
+<h2 style="margin-top: 32px;">Cómo escala el análisis</h2>
+<div class="card" style="background: rgba(212, 160, 23, 0.05);">
+  <p style="color: #a8b5a3; margin-bottom: 16px;">
+    Este analizador se vuelve más útil con cada mano que cargues. Etapas:
+  </p>
+  <div style="margin-left: 14px;">
+    <div style="margin: 8px 0;">
+      <span class="tag">100-500 manos</span>
+      <span style="color: #a8b5a3; font-size: 13px; margin-left: 8px;">
+        Tendencias iniciales. La muestra no es estadísticamente significativa todavía.
+      </span>
+    </div>
+    <div style="margin: 8px 0;">
+      <span class="tag">1.000-5.000 manos</span>
+      <span style="color: #a8b5a3; font-size: 13px; margin-left: 8px;">
+        Patrones claros. VPIP/PFR/3-bet ya son confiables.
+      </span>
+    </div>
+    <div style="margin: 8px 0;">
+      <span class="tag">10.000+ manos</span>
+      <span style="color: #a8b5a3; font-size: 13px; margin-left: 8px;">
+        Análisis por posición y board category con peso real.
+      </span>
+    </div>
+    <div style="margin: 8px 0;">
+      <span class="tag">50.000+ manos</span>
+      <span style="color: #a8b5a3; font-size: 13px; margin-left: 8px;">
+        Detección estadística de leaks por situación específica.
+      </span>
+    </div>
+  </div>
+</div>
+
+{% endblock %}

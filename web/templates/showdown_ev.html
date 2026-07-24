@@ -1,0 +1,459 @@
+{% extends "base.html" %}
+
+{% block content %}
+
+<style>
+  .subnav {
+    display: flex; gap: 4px; margin-bottom: 20px;
+    border-bottom: 1px solid rgba(212, 160, 23, 0.2);
+  }
+  .subnav a {
+    padding: 10px 18px;
+    color: #8a9788; text-decoration: none;
+    font-size: 12px; font-family: monospace;
+    letter-spacing: 1.5px; text-transform: uppercase;
+    border-bottom: 2px solid transparent;
+  }
+  .subnav a:hover { color: #d4a017; }
+  .subnav a.active { color: #d4a017; border-bottom-color: #d4a017; }
+</style>
+
+<div class="subnav">
+  <a href="{{ url_for('postflop', session=nav_session, stake=nav_stake) }}">Postflop</a>
+  <a href="{{ url_for('mistakes', session=nav_session, stake=nav_stake) }}">Preflop</a>
+  <a href="{{ url_for('showdown_ev', session=nav_session, stake=nav_stake) }}" class="active">Calls (Showdown EV)</a>
+  <a href="{{ url_for('bluff_analyzer', session=nav_session, stake=nav_stake) }}">Bluffs River</a>
+  <a href="{{ url_for('study') }}">Estudio</a>
+</div>
+
+{% if pending_backfill and pending_backfill > 0 %}
+<div style="background: rgba(52, 152, 219, 0.12); border-left: 3px solid #3498db;
+            padding: 12px 16px; margin-bottom: 16px; border-radius: 4px;
+            color: #d4d0a8; font-size: 13px; display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap;">
+  <div>
+    ⏳ Procesando análisis de calls en segundo plano... <b>{{ pending_backfill }} manos restantes</b>.
+    {% if processed_now %}<span style="color: #8a9788;">(Acabás de procesar {{ processed_now }} en esta carga)</span>{% endif %}
+    <br><span style="color: #8a9788; font-size: 12px;">Recargá la página para procesar el siguiente bloque.</span>
+  </div>
+  <button onclick="window.location.reload()" class="stake-pill" style="cursor: pointer; border: 1px solid #3498db; color: #3498db;">↻ Procesar siguientes 200</button>
+</div>
+{% endif %}
+
+<h1 style="font-size: 22px; color: #d4a017; letter-spacing: 1px; margin-bottom: 6px;">
+  EV pedagogico de Calls (vs Rango){% if current_session %} · {{ current_session.label }}{% endif %}{% if current_stake is not none %} · NL{{ (current_stake * 100) | int }}{% endif %}
+</h1>
+<p style="color: #a8b5a3; font-size: 13px; margin-bottom: 20px; max-width: 800px;">
+  Para cada call postflop calcula tu <b>equity contra el rango estimado del villain</b>
+  (no contra su mano específica). Esto refleja cómo deberías decidir realmente
+  en el momento, sin saber qué tenía. Un call puede ser <b>+EV vs rango</b> aunque
+  hayas perdido la mano puntual por cooler.
+</p>
+<div style="background: rgba(52, 152, 219, 0.10); border-left: 3px solid #3498db; padding: 10px 14px; margin-bottom: 18px; border-radius: 4px; color: #a8b5a3; font-size: 12px;">
+  <b style="color:#d4a017;">EV pedagogico, no tracker:</b>
+  los numeros usan rangos ponderados, perfil del pool por stake y filtros heuristicos por accion.
+  Sirven para estudiar decisiones; el EV tracker exacto queda reservado para all-ins con showdown.
+</div>
+
+<style>
+  .filter-bar {
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+    margin-bottom: 12px; padding: 10px 14px;
+    background: rgba(0,0,0,0.3); border-radius: 6px;
+    border: 1px solid rgba(212, 160, 23, 0.15);
+  }
+  .filter-label {
+    font-size: 11px; color: #8a9788; font-family: monospace;
+    letter-spacing: 1.5px; text-transform: uppercase;
+  }
+  .stake-pill {
+    padding: 5px 12px; border-radius: 999px;
+    font-size: 11px; font-family: monospace; font-weight: bold;
+    text-decoration: none; letter-spacing: 1px;
+    background: rgba(232, 227, 211, 0.05);
+    color: #a8b5a3;
+    border: 1px solid rgba(232, 227, 211, 0.1);
+  }
+  .stake-pill:hover { color: #d4a017; }
+  .stake-pill.active { background: #d4a017; color: #0a1810; border-color: #d4a017; }
+  .session-select-inline {
+    background: rgba(0,0,0,0.4);
+    color: #e8e3d3;
+    border: 1px solid rgba(232, 227, 211, 0.15);
+    border-radius: 4px;
+    padding: 5px 8px;
+    font-family: monospace;
+    font-size: 11px;
+    cursor: pointer;
+    min-width: 240px;
+  }
+  .session-banner {
+    margin-bottom: 16px; padding: 10px 14px;
+    background: rgba(212, 160, 23, 0.08);
+    border-left: 3px solid #d4a017;
+    border-radius: 4px;
+    font-size: 13px; color: #d4d0a8;
+    display: flex; align-items: center; justify-content: space-between; gap: 14px;
+    flex-wrap: wrap;
+  }
+  .session-banner b { color: #f4ecd5; }
+</style>
+
+{% if current_session %}
+<div class="session-banner">
+  <div>Filtrando por sesión: <b>{{ current_session.label }}</b> · {{ current_session.hands }} manos</div>
+  <a href="{{ url_for('showdown_ev', stake=current_stake) }}" class="stake-pill">✕ Limpiar sesión</a>
+</div>
+{% endif %}
+
+{% if global_stakes and global_stakes|length > 1 %}
+<div class="filter-bar">
+  <span class="filter-label">Nivel{% if current_session %} (en sesión){% endif %}:</span>
+  <a href="{{ url_for('showdown_ev', session=current_session_id) }}" class="stake-pill {% if current_stake is none %}active{% endif %}">Todos</a>
+  {% for s in global_stakes %}
+    {% set session_n = namespace(value=0) %}
+    {% if current_session %}
+      {% for ss in available_stakes %}
+        {% if (ss.bb - s.bb)|abs < 0.0001 %}{% set session_n.value = ss.n %}{% endif %}
+      {% endfor %}
+    {% endif %}
+    <a href="{{ url_for('showdown_ev', stake=s.bb, session=current_session_id) }}"
+       class="stake-pill {% if current_stake is not none and (current_stake - s.bb)|abs < 0.0001 %}active{% endif %}"
+       {% if current_session and session_n.value == 0 %}style="opacity: 0.4;"{% endif %}>
+      {{ s.label }}{% if current_session %} ({{ session_n.value }}){% endif %}
+    </a>
+  {% endfor %}
+</div>
+{% endif %}
+
+{% if all_sessions and all_sessions|length > 0 %}
+<div class="filter-bar">
+  <span class="filter-label">Sesión:</span>
+  <select class="session-select-inline" onchange="if(this.value){window.location='?{% if current_stake is not none %}stake={{ current_stake }}&{% endif %}session='+this.value}else{window.location='?{% if current_stake is not none %}stake={{ current_stake }}{% endif %}'}">
+    <option value="">Todas ({{ all_sessions|length }} sesiones)</option>
+    {% for s in all_sessions %}
+      <option value="{{ s.session_id }}" {% if current_session_id == s.session_id %}selected{% endif %}>
+        {{ s.label }} · {{ s.hands }} manos · {% if s.net_usd >= 0 %}+{% endif %}${{ "%.2f"|format(s.net_usd) }}
+      </option>
+    {% endfor %}
+  </select>
+</div>
+{% endif %}
+
+<div style="background: rgba(212, 160, 23, 0.08); border-left: 3px solid #d4a017; padding: 12px 16px; margin-bottom: 20px; border-radius: 4px; font-size: 12px; color: #a8b5a3;">
+  ℹ️ <b>Cómo se estima el rango</b>: empezamos con el rango GTO del villain según su posición
+  y acción preflop (open / call / 3-bet). Después lo filtramos por sus acciones postflop:
+  cuanto más bettea, más estrecho y polarizado se vuelve.
+  <br><br>
+  <b>Limitación honesta</b>: la estimación es heurística, no perfecta. Un villain
+  loose-passive de NL5 tendrá rango más amplio que un reg solver-trained.
+</div>
+
+<style>
+  .summary-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 12px;
+    margin-bottom: 28px;
+  }
+  .summary-card {
+    background: rgba(0,0,0,0.3);
+    border-radius: 6px;
+    padding: 16px;
+    border: 1px solid rgba(212, 160, 23, 0.1);
+  }
+  .summary-card .label {
+    font-size: 10px;
+    color: #8a9788;
+    letter-spacing: 2px;
+    margin-bottom: 6px;
+    text-transform: uppercase;
+  }
+  .summary-card .value {
+    font-size: 22px;
+    color: #d4a017;
+    font-weight: 600;
+  }
+  .summary-card.green .value { color: #27ae60; }
+  .summary-card.red .value { color: #e74c3c; }
+  .summary-card.orange .value { color: #e67e22; }
+  .summary-card .sub {
+    font-size: 11px;
+    color: #8a9788;
+    margin-top: 4px;
+  }
+
+  .street-stats {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 14px;
+    margin-bottom: 28px;
+  }
+  .street-card {
+    background: rgba(0,0,0,0.25);
+    padding: 14px;
+    border-radius: 6px;
+    border-left: 3px solid #d4a017;
+  }
+  .street-card h3 {
+    font-size: 12px;
+    color: #d4a017;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    margin-bottom: 10px;
+  }
+  .street-card .row {
+    display: flex;
+    justify-content: space-between;
+    font-size: 12px;
+    margin-bottom: 4px;
+    color: #c5cfc5;
+  }
+  .street-card .row .val { color: #e8e3d3; font-family: monospace; }
+
+  table.calls {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+  }
+  table.calls th {
+    background: rgba(212, 160, 23, 0.1);
+    color: #d4a017;
+    padding: 10px 8px;
+    text-align: left;
+    font-size: 10px;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+    font-weight: 600;
+  }
+  table.calls td {
+    padding: 10px 8px;
+    border-bottom: 1px solid rgba(255,255,255,0.05);
+    color: #c5cfc5;
+  }
+  table.calls tr:hover { background: rgba(255,255,255,0.02); }
+  table.calls .mono { font-family: monospace; }
+
+  .verdict-pill {
+    display: inline-block;
+    padding: 3px 8px;
+    border-radius: 3px;
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 1px;
+  }
+  .verdict-good { background: rgba(39, 174, 96, 0.2); color: #2ecc71; }
+  .verdict-bad { background: rgba(231, 76, 60, 0.2); color: #e74c3c; }
+  .verdict-borderline { background: rgba(241, 196, 15, 0.15); color: #f1c40f; }
+  .verdict-cooler { background: rgba(155, 89, 182, 0.2); color: #9b59b6; }
+
+  .luck-pill {
+    display: inline-block;
+    padding: 2px 6px;
+    border-radius: 3px;
+    font-size: 9px;
+    font-weight: 600;
+  }
+  .luck-bien { background: rgba(39, 174, 96, 0.1); color: #2ecc71; }
+  .luck-mal { background: rgba(231, 76, 60, 0.1); color: #e74c3c; }
+
+  .cards-mini {
+    font-family: monospace;
+    font-size: 11px;
+  }
+  .ev-pos { color: #2ecc71; }
+  .ev-neg { color: #e74c3c; }
+  .ev-zero { color: #95a5a6; }
+</style>
+
+{% if agg.total_calls == 0 %}
+<div style="background: rgba(0,0,0,0.25); padding: 24px; border-radius: 6px; text-align: center; color: #8a9788;">
+  No hay calls postflop analizables aún.
+  Subí más manos en <a href="{{ url_for('upload') }}" style="color: #d4a017;">Cargar</a>.
+</div>
+{% else %}
+
+<!-- Resumen -->
+<div class="summary-grid">
+  <div class="summary-card">
+    <div class="label">Total Calls</div>
+    <div class="value">{{ agg.total_calls }}</div>
+    <div class="sub">en {{ total_hands }} manos</div>
+  </div>
+
+  <div class="summary-card green">
+    <div class="label">Buenos Calls</div>
+    <div class="value">{{ agg.good_calls }}</div>
+    <div class="sub">{{ (agg.good_calls * 100 / agg.total_calls)|round(1) if agg.total_calls > 0 else 0 }}%</div>
+  </div>
+
+  <div class="summary-card red">
+    <div class="label">Malos Calls</div>
+    <div class="value">{{ agg.bad_calls }}</div>
+    <div class="sub">{{ (agg.bad_calls * 100 / agg.total_calls)|round(1) if agg.total_calls > 0 else 0 }}%</div>
+  </div>
+
+  <div class="summary-card orange">
+    <div class="label">Borderline</div>
+    <div class="value">{{ agg.borderline }}</div>
+    <div class="sub">cerca del equilibrio</div>
+  </div>
+
+  <div class="summary-card">
+    <div class="label">Confianza modelo</div>
+    <div class="value">{{ (agg.avg_confidence * 100)|round(0) }}%</div>
+    <div class="sub">high: {{ agg.high_confidence }} · low: {{ agg.low_confidence }}</div>
+  </div>
+</div>
+
+<!-- EV vs Real -->
+<div class="summary-grid">
+  <div class="summary-card">
+    <div class="label">Real ganado en calls</div>
+    <div class="value" style="color: {% if agg.total_pot_won > 0 %}#27ae60{% else %}#e74c3c{% endif %}">
+      ${{ agg.total_pot_won }}
+    </div>
+    <div class="sub">sumando ganancias y pérdidas</div>
+  </div>
+
+  <div class="summary-card">
+    <div class="label">EV esperado</div>
+    <div class="value" style="color: {% if agg.total_ev > 0 %}#27ae60{% else %}#e74c3c{% endif %}">
+      ${{ agg.total_ev }}
+    </div>
+    <div class="sub">lo que deberías haber ganado</div>
+  </div>
+
+  <div class="summary-card">
+    <div class="label">Variance</div>
+    <div class="value" style="color: {% if agg.variance > 0 %}#27ae60{% elif agg.variance < 0 %}#e74c3c{% else %}#95a5a6{% endif %}">
+      {% if agg.variance > 0 %}+{% endif %}${{ agg.variance }}
+    </div>
+    <div class="sub">
+      {% if agg.variance > 0 %}corriste bien{% elif agg.variance < 0 %}corriste mal{% else %}exactamente esperado{% endif %}
+    </div>
+  </div>
+</div>
+
+<!-- Stats por street -->
+{% if agg.by_street %}
+<h2 style="font-size: 14px; color: #d4a017; letter-spacing: 2px; text-transform: uppercase; margin-bottom: 14px;">
+  Por calle
+</h2>
+<div class="street-stats">
+  {% for street, stats in agg.by_street.items() %}
+  <div class="street-card">
+    <h3>{{ street }}</h3>
+    <div class="row"><span>Total calls</span><span class="val">{{ stats.count }}</span></div>
+    <div class="row"><span>Buenos</span><span class="val">{{ stats.good }}</span></div>
+    <div class="row"><span>Malos</span><span class="val">{{ stats.bad }}</span></div>
+    <div class="row"><span>Equity promedio</span><span class="val">{{ stats.avg_equity }}%</span></div>
+    <div class="row">
+      <span>EV total</span>
+      <span class="val" style="color: {% if stats.total_ev > 0 %}#2ecc71{% else %}#e74c3c{% endif %}">
+        ${{ stats.total_ev }}
+      </span>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% endif %}
+
+<!-- Tabla de calls individuales -->
+<h2 style="font-size: 14px; color: #d4a017; letter-spacing: 2px; text-transform: uppercase; margin-bottom: 14px;">
+  Calls individuales <span style="color: #8a9788; font-size: 12px; letter-spacing: 0; text-transform: none;">(top {{ calls|length }} peores EV)</span>
+</h2>
+
+<div style="background: rgba(0,0,0,0.25); border-radius: 6px; padding: 8px; overflow-x: auto;">
+<table class="calls">
+  <thead>
+    <tr>
+      <th>Mano</th>
+      <th>Calle</th>
+      <th>Hero</th>
+      <th>Villain mostró</th>
+      <th>Board</th>
+      <th>Pot</th>
+      <th>Call</th>
+      <th>Equity vs Rango</th>
+      <th>Need</th>
+      <th>EV pedagogico</th>
+      <th>Confianza</th>
+      <th>Modelo</th>
+      <th>Verdict</th>
+      <th>Resultado</th>
+    </tr>
+  </thead>
+  <tbody>
+  {% for c in calls %}
+    <tr>
+      <td><a href="{{ url_for('hand_detail', hand_id=c.hand_id) }}" style="color: #d4a017; text-decoration: none;">{{ c.hand_id[-6:] }}</a></td>
+      <td class="mono">{{ c.street }}</td>
+      <td class="cards-mini">{% for card in c.hero_cards %}{{ card.rank }}{{ card.suit }} {% endfor %}</td>
+      <td class="cards-mini">
+        {% if c.villain_showed and c.villain_cards %}
+          {% for card in c.villain_cards %}{{ card.rank }}{{ card.suit }} {% endfor %}
+        {% else %}
+          <span style="color: #555;">—</span>
+        {% endif %}
+      </td>
+      <td class="cards-mini">{% for card in c.board %}{{ card.rank }}{{ card.suit }} {% endfor %}</td>
+      <td class="mono">${{ c.pot_before_call }}</td>
+      <td class="mono">${{ c.call_amount }}</td>
+      <td class="mono">{{ c.equity }}%</td>
+      <td class="mono" style="color: #8a9788;">{{ c.pot_odds_needed }}%</td>
+      <td class="mono {% if c.ev_call > 0 %}ev-pos{% elif c.ev_call < 0 %}ev-neg{% else %}ev-zero{% endif %}">
+        {% if c.ev_call > 0 %}+{% endif %}${{ c.ev_call }}
+      </td>
+      <td class="mono" style="color:
+        {% if c.confidence_label == 'high' %}#2ecc71
+        {% elif c.confidence_label == 'medium' %}#f1c40f
+        {% else %}#e67e22{% endif %};">
+        {{ c.confidence_label|upper }}{% if c.confidence_score is not none %} ({{ (c.confidence_score * 100)|round(0) }}%){% endif %}
+      </td>
+      <td style="font-size: 10px; color: #8a9788;">
+        {{ c.range_profile or 'GTO / neutral' }}<br>
+        <span style="color:#5a6858;">{{ c.ev_model or 'pedagogical_range' }}</span>
+      </td>
+      <td>
+        {% if c.verdict == 'BUEN_CALL' %}
+          <span class="verdict-pill verdict-good">OK</span>
+        {% elif c.verdict == 'MAL_CALL' %}
+          <span class="verdict-pill verdict-bad">MAL</span>
+        {% else %}
+          <span class="verdict-pill verdict-borderline">≈</span>
+        {% endif %}
+      </td>
+      <td>
+        {% if c.actual_won %}
+          <span style="color: #2ecc71;">+ ganó</span>
+        {% else %}
+          <span style="color: #e74c3c;">− perdió</span>
+        {% endif %}
+        {% if c.luck == 'CORRIO_BIEN' %}
+          <span class="luck-pill luck-bien">+suerte</span>
+        {% elif c.luck == 'CORRIO_MAL' %}
+          <span class="luck-pill luck-mal">-suerte</span>
+        {% endif %}
+      </td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+
+<div style="margin-top: 24px; padding: 14px; background: rgba(0,0,0,0.2); border-radius: 6px; font-size: 12px; color: #8a9788; line-height: 1.6;">
+  <b style="color: #d4a017;">Cómo interpretar:</b><br>
+  • <b>Equity vs Rango</b>: tu probabilidad de ganar contra el rango ESTIMADO del villain (basado en su line). Usá esto para evaluar si tu decisión fue correcta.<br>
+  • <b>Need</b>: % requerido para que el call sea +EV (pot odds).<br>
+  • <b>EV</b>: ganancia esperada del call asumiendo que ese rango es correcto.<br>
+  • <b style="color: #2ecc71;">OK</b>: equity vs rango > pot odds → call rentable a largo plazo.<br>
+  • <b style="color: #e74c3c;">MAL</b>: equity vs rango < pot odds → call perdedor sistemático.<br>
+  • <b>+suerte</b>: el call era teóricamente malo pero ganaste (variance favorable).<br>
+  • <b>-suerte</b>: el call era teóricamente bueno pero perdiste (cooler real / mala variance).<br>
+  <br>
+  <b>Ejemplo</b>: si llegás a ver muchos "OK + −suerte", eso indica que estás <b>jugando bien pero corriendo mal</b>.
+  Si ves "MAL + +suerte" frecuente, ¡cuidado!, estás jugando mal pero los resultados engañan.
+</div>
+
+{% endif %}
+{% endblock %}
